@@ -11,7 +11,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
 const exists = rel => fs.existsSync(path.join(root, rel));
 
-const files = ['server.mjs', 'public/index.html', 'public/app.js', 'public/frame-guard.js', 'public/sw.js', 'public/charts.js', 'public/styles.css', 'scripts/export-static.mjs'];
+const files = ['server.mjs', 'public/index.html', 'public/app.js', 'public/frame-guard.js', 'public/sw.js', 'public/charts.js', 'public/styles.css', 'public/seo.css', 'scripts/export-static.mjs', 'scripts/seo-pages.mjs'];
 const texts = new Map(files.filter(exists).map(f => [f, read(f)]));
 
 const secretPatterns = [
@@ -105,8 +105,30 @@ check('all script tags in index.html are local (no remote scripts, no inline scr
   const t = texts.get('public/index.html') || '';
   const srcs = [...t.matchAll(/<script[^>]+src=["']([^"']+)["']/g)].map(m => m[1]);
   if (srcs.some(s => /^(https?:)?\/\//i.test(s))) return 'remote script: ' + srcs.join(', ');
-  const inline = [...t.matchAll(/<script\b[^>]*>/gi)].filter(m => !/\bsrc=/.test(m[0]));
+  const inline = [...t.matchAll(/<script\b[^>]*>/gi)].filter(m => !/\bsrc=/.test(m[0]) && !/type=["']application\/ld\+json["']/i.test(m[0]));
   return inline.length ? 'inline <script> block found' : true;
+});
+
+check('landing page has canonical URL and JSON-LD structured data (no executable inline script)', () => {
+  const t = texts.get('public/index.html') || '';
+  if (!t.includes('<link rel="canonical" href="https://radar.revai.dev/">')) return 'canonical link missing';
+  const lds = [...t.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+  if (!lds.length) return 'JSON-LD block missing';
+  for (const m of lds) {
+    try { const j = JSON.parse(m[1]); if (!j['@context'] || !j['@graph']) return 'JSON-LD block unexpected shape'; }
+    catch { return 'JSON-LD block is not valid JSON'; }
+  }
+  return true;
+});
+
+check('static SEO pages are script-free and use local assets only', () => {
+  const seo = texts.get('scripts/seo-pages.mjs') || '';
+  if (!seo) return 'scripts/seo-pages.mjs missing';
+  if (/<script(?![^>]*type=["']application\/ld\+json["'])/i.test(seo)) return 'generator emits a non-JSON-LD <script> tag';
+  if (/on[a-z]+\s*=\s*["']/i.test(seo.replace(/^\s*\/\/.*$/gm, ''))) return 'generator emits inline event handler';
+  if (/\beval\s*\(|new\s+Function\s*\(/.test(seo)) return 'generator uses eval/new Function';
+  if (/https?:\/\//.test((seo.match(/<link[^>]+>/g) || []).join(''))) return 'generated pages load remote assets';
+  return true;
 });
 
 check('CSP present in index.html meta and server headers', () => {

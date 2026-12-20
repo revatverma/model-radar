@@ -83,12 +83,39 @@ const cspMeta = (index.match(/<meta http-equiv="Content-Security-Policy" content
 check('CSP meta tag present in index.html', /default-src 'self'/.test(cspMeta) && /object-src 'none'/.test(cspMeta) && /script-src 'self'/.test(cspMeta) && !/unsafe-eval/.test(cspMeta), cspMeta ? cspMeta.slice(0, 110) + '…' : 'missing');
 check('CSP does not allow unsafe-eval or remote scripts', !/unsafe-eval/.test(cspMeta) && !/script-src[^;]*https?:/.test(cspMeta), 'script-src self only');
 
-// 4. No inline scripts; all script tags use src and no inline event handlers
+// 4. No inline scripts; all script tags use src (JSON-LD data blocks are allowed) and no inline event handlers
 const scriptTags = index.match(/<script\b[^>]*>/gi) || [];
-const inlineScripts = scriptTags.filter(t => !/\bsrc=/.test(t));
-check('No inline <script> blocks in index.html', inlineScripts.length === 0, `${scriptTags.length} external script tag(s)`);
+const inlineScripts = scriptTags.filter(t => !/\bsrc=/.test(t) && !/type=["']application\/ld\+json["']/i.test(t));
+check('No inline executable <script> blocks in index.html', inlineScripts.length === 0, `${scriptTags.length} script tag(s), JSON-LD data block allowed`);
 const inlineHandlers = (index.match(/\son[a-z]+\s*=\s*["']/gi) || []).length;
 check('No inline event handlers (onclick=…) in index.html', inlineHandlers === 0, `${inlineHandlers} found`);
+
+// 4b. Generated static SEO pages: script-free, local assets only, canonical + JSON-LD present
+const seoPages = files.filter(f => /\.html$/.test(f.rel) && f.rel !== 'index.html' && f.rel !== '404.html');
+const seoIssues = [];
+for (const f of seoPages) {
+  const t = read(f);
+  const scripts = t.match(/<script\b[^>]*>/gi) || [];
+  const badScript = scripts.find(s => !/type=["']application\/ld\+json["']/i.test(s));
+  if (badScript) seoIssues.push(`${f.rel}: <script> tag`);
+  if (/\son[a-z]+\s*=\s*["']/gi.test(t)) seoIssues.push(`${f.rel}: inline event handler`);
+  if (/<(?:script|img|iframe|source|video|audio)[^>]+src=["']https?:/i.test(t)) seoIssues.push(`${f.rel}: remote asset`);
+  if (/<link[^>]+rel=["'](?:stylesheet|icon|preload|preconnect|dns-prefetch|modulepreload)["'][^>]+href=["'](?:https?:)?\/\//i.test(t) || /<link[^>]+href=["'](?:https?:)?\/\/[^>]+rel=["'](?:stylesheet|icon|preload|preconnect|dns-prefetch|modulepreload)["']/i.test(t)) seoIssues.push(`${f.rel}: remote asset`);
+  if (!/<link rel="canonical" href="https:\/\/radar\.revai\.dev\//.test(t)) seoIssues.push(`${f.rel}: canonical missing`);
+  if (!/<h1[\s>]/.test(t)) seoIssues.push(`${f.rel}: h1 missing`);
+  const lds = [...t.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+  if (!lds.length) seoIssues.push(`${f.rel}: JSON-LD missing`);
+  for (const m of lds) { try { JSON.parse(m[1]); } catch { seoIssues.push(`${f.rel}: invalid JSON-LD`); } }
+}
+check('Generated SEO pages are script-free, self-hosted, canonical + JSON-LD', seoPages.length > 0 && seoIssues.length === 0, seoIssues.length ? seoIssues.slice(0, 5).join('; ') : `${seoPages.length} static page(s) clean`);
+
+// 4c. Sitemap + robots reference
+const sitemapPath = path.join(DIST, 'sitemap.xml');
+const sitemapXml = fs.existsSync(sitemapPath) ? read({ path: sitemapPath }) : '';
+const sitemapLocs = [...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+const robotsTxt = fs.existsSync(path.join(DIST, 'robots.txt')) ? read({ path: path.join(DIST, 'robots.txt') }) : '';
+const missingInSitemap = sitemapLocs.filter(u => { try { const p = new URL(u).pathname; const rel = p === '/' ? 'index.html' : p.replace(/^\//, ''); return !fs.existsSync(path.join(DIST, rel)); } catch { return true; } });
+check('sitemap.xml lists existing pages and robots.txt points to it', sitemapLocs.length >= seoPages.length + 1 && missingInSitemap.length === 0 && robotsTxt.includes('Sitemap: https://radar.revai.dev/sitemap.xml'), `${sitemapLocs.length} URLs, ${missingInSitemap.length} broken`);
 
 // 5. External links opened in a new tab use rel="noopener"
 const indexBlank = (index.match(/target="_blank"/g) || []).length;
@@ -126,7 +153,7 @@ try { snap = JSON.parse(read({ path: path.join(DIST, 'data', 'snapshot.json') })
 check('data/snapshot.json parses and contains a catalogue', Boolean(snap && Array.isArray(snap.models) && snap.models.length > 100 && snap.meta && snap.meta.static === true), snap ? `${snap.models.length} models · ${snap.meta.counts.platforms} platforms · static=${snap.meta.static}` : 'missing/invalid');
 
 // 10. Required files present
-const requiredFiles = ['index.html', 'styles.css', 'app.js', 'charts.js', 'favicon.svg', 'config.js', 'frame-guard.js', 'sw.js', 'data/snapshot.json', '_headers', 'robots.txt', '404.html', '.nojekyll'];
+const requiredFiles = ['index.html', 'styles.css', 'app.js', 'charts.js', 'favicon.svg', 'config.js', 'frame-guard.js', 'sw.js', 'seo.css', 'data/snapshot.json', '_headers', 'robots.txt', 'sitemap.xml', 'catalogue.html', '404.html', '.nojekyll'];
 const missingFiles = requiredFiles.filter(f => !fs.existsSync(path.join(DIST, f)));
 check('All required static files present', missingFiles.length === 0, missingFiles.length ? 'missing: ' + missingFiles.join(', ') : `${files.length} files · ${(files.reduce((s, f) => s + f.size, 0) / 1024).toFixed(0)} KB`);
 

@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "check": "node --check server.mjs && node --check public/app.js && node --check public/charts.js && node --check scripts/export-static.mjs && node --check scripts/security-check.mjs",
+    "check": "node --check server.mjs && node --check public/app.js && node --check public/charts.js && node --check scripts/export-static.mjs && node --check scripts/seo-pages.mjs && node --check scripts/security-check.mjs",
     "security:test": "node security-test.mjs",
     "security:source": "node security-check.mjs",
     "security:dist": "node scripts/security-check.mjs",

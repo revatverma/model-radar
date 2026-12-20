@@ -1,0 +1,29 @@
+/* Styles for generated static SEO pages (catalogue, categories, comparisons). No external assets. */
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #0b0f1a; color: #e6edf7; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+a { color: #7cc4ff; text-decoration: none; }
+a:hover { text-decoration: underline; }
+.top { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid #1d283c; background: #0e1424; }
+.brand { font-weight: 700; font-size: 18px; color: #fff; }
+.top nav { display: flex; flex-wrap: wrap; gap: 16px; }
+main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 48px; }
+h1 { font-size: 28px; line-height: 1.2; margin: 0 0 12px; }
+h2 { font-size: 20px; margin: 28px 0 10px; }
+.lede { color: #b8c4d9; max-width: 760px; }
+.note { color: #93a1b8; font-size: 13px; }
+.crumbs { color: #93a1b8; font-size: 13px; }
+.wrap { overflow-x: auto; margin: 16px 0 24px; border: 1px solid #1d283c; border-radius: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #1a2334; vertical-align: top; }
+thead th { background: #111a2c; color: #b8c4d9; font-weight: 600; position: sticky; top: 0; }
+tbody tr:last-child td { border-bottom: 0; }
+.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.m { min-width: 200px; }
+.m .id { display: block; color: #7d8aa0; font-size: 12px; }
+.cmp th[scope="row"] { color: #b8c4d9; font-weight: 600; width: 28%; }
+.cta { display: inline-block; margin-top: 8px; padding: 10px 16px; border-radius: 8px; background: #1f6feb; color: #fff; font-weight: 600; }
+.cta:hover { background: #2b7cf5; text-decoration: none; }
+ul { color: #cfd9ea; }
+footer { border-top: 1px solid #1d283c; padding: 18px 20px 32px; color: #7d8aa0; font-size: 13px; }
+footer p { max-width: 1120px; margin: 0 auto; }
