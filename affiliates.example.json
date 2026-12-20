@@ -1,0 +1,7 @@
+{
+  "_comment": "Copy to affiliates.json (git-ignored) and fill in your real referral links. Keys are hostnames without www; values are https URLs whose query parameters are merged into matching outbound links at build time. Only https values are accepted.",
+  "openrouter.ai": "https://openrouter.ai/?ref=YOUR_REF_CODE",
+  "together.ai": "https://www.together.ai/?ref=YOUR_REF_CODE",
+  "replicate.com": "https://replicate.com/?ref=YOUR_REF_CODE",
+  "elevenlabs.io": "https://elevenlabs.io/?ref=YOUR_REF_CODE"
+}

@@ -108,9 +108,21 @@ function esc(s) {
 const escAttr = esc;
 const ico = (name, cls = '') => `<svg class="ico${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
 
+function affiliateUrl(u) {
+  try {
+    const map = window.RADAR_AFFILIATES;
+    if (!map || typeof map !== 'object') return u;
+    const host = new URL(u).hostname.replace(/^www\./i, '').toLowerCase();
+    const ref = map[host];
+    if (typeof ref !== 'string' || !/^https:\/\//i.test(ref)) return u;
+    const out = new URL(u);
+    new URL(ref).searchParams.forEach((v, k) => { if (!out.searchParams.has(k)) out.searchParams.set(k, v); });
+    return out.toString();
+  } catch { return u; }
+}
 function safeHref(url) {
   const s = String(url || '').trim();
-  return /^https?:\/\//i.test(s) ? s : null;
+  return /^https?:\/\//i.test(s) ? affiliateUrl(s) : null;
 }
 
 function initials(name) {

@@ -156,6 +156,9 @@ const CATEGORIES = [
 function pageShell({ title, description, canonical, depth, body, jsonLd, assetVersion }) {
   const p = depth === 0 ? './' : '../';
   const v = assetVersion ? '?' + assetVersion : '';
+  let origin = DEFAULT_BASE;
+  try { origin = new URL(canonical).origin; } catch { /* keep default */ }
+  const ogImage = origin + '/og-image.png';
   const ld = jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>\n` : '';
   return `<!doctype html>
 <html lang="en">
@@ -173,22 +176,28 @@ function pageShell({ title, description, canonical, depth, body, jsonLd, assetVe
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${esc(canonical)}">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="${esc(ogImage)}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Model Radar — live AI model intelligence">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${esc(title)}">
 <meta name="twitter:description" content="${esc(description)}">
+<meta name="twitter:image" content="${esc(ogImage)}">
+<link rel="alternate" type="application/rss+xml" title="Model Radar — AI model changes" href="${p}feed.xml">
 <link rel="icon" type="image/svg+xml" href="${p}favicon.svg">
 <link rel="stylesheet" href="${p}seo.css${v}">
 ${ld}</head>
 <body>
 <header class="top">
   <a class="brand" href="${p}">Model Radar</a>
-  <nav><a href="${p}catalogue.html">Catalogue</a><a href="${p}models/cheapest.html">Cheapest</a><a href="${p}">Live dashboard</a></nav>
+  <nav><a href="${p}catalogue.html">Catalogue</a><a href="${p}models/cheapest.html">Cheapest</a><a href="${p}dataset.html">Dataset</a><a href="${p}embed.html">Embed</a><a href="${p}">Live dashboard</a></nav>
 </header>
 <main>
 ${body}
 </main>
 <footer>
-  <p>Model Radar — live AI model intelligence. Data aggregated from public catalogues; prices in USD per 1M tokens. <a href="${p}">Open the live dashboard</a>.</p>
+  <p>Model Radar — live AI model intelligence. Data aggregated from public catalogues; prices in USD per 1M tokens. <a href="${p}">Open the live dashboard</a> · <a href="${p}dataset.html">Open dataset</a> · <a href="${p}embed.html">Embed</a> · <a href="${p}sponsor.html">Sponsor</a> · <a href="${p}disclosure.html">Affiliate disclosure</a></p>
 </footer>
 </body>
 </html>
@@ -232,17 +241,29 @@ function findFlagship(models, labKey, labName) {
   return ranked[0] || list[0] || null;
 }
 
+// Stable brand slugs per lab, so comparison URLs (e.g. /compare/claude-vs-gpt.html) never change
+// even when a lab's flagship model is replaced. The page content always shows the current flagships.
+const LAB_BRANDS = {
+  openai: 'gpt', anthropic: 'claude', google: 'gemini', deepseek: 'deepseek',
+  'x-ai': 'grok', meta: 'muse', mistralai: 'mistral', qwen: 'qwen', 'z-ai': 'zai',
+};
+
 function buildPairs(snapshot) {
   const models = snapshot.models || [];
-  const labs = (snapshot.labs || []).filter(l => l.kind !== 'platform' && l.key !== 'openrouter' && (l.count || 0) >= 3)
-    .slice().sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 6);
-  const flagships = labs.map(l => ({ lab: l, model: findFlagship(models, l.key, l.name) })).filter(x => x.model);
+  const labs = snapshot.labs || [];
+  const entries = [];
+  for (const l of labs) {
+    const brand = LAB_BRANDS[l.key];
+    if (!brand) continue;
+    const model = findFlagship(models, l.key, l.name);
+    if (model) entries.push({ brand, lab: l, model });
+  }
   const pairs = [];
-  for (let i = 0; i < flagships.length; i++) {
-    for (let j = i + 1; j < flagships.length; j++) {
-      const a = flagships[i].model, b = flagships[j].model;
-      const slug = slugify(a.name) + '-vs-' + slugify(b.name);
-      pairs.push({ slug, a, b });
+  for (let i = 0; i < entries.length; i++) {
+    for (let j = i + 1; j < entries.length; j++) {
+      const x = entries[i], y = entries[j];
+      const first = x.brand < y.brand ? x : y, second = x.brand < y.brand ? y : x;
+      pairs.push({ slug: first.brand + '-vs-' + second.brand, a: first.model, b: second.model });
     }
   }
   return pairs;
@@ -279,6 +300,7 @@ function compareBody(a, b) {
   if (!diffs.length) diffs.push('Both flagships have very similar published specifications — use the live radar for the latest prices and benchmarks.');
   return `<h1>${esc(a.name)} vs ${esc(b.name)}</h1>
 <p class="lede">Side-by-side comparison of <strong>${esc(a.name)}</strong> (${esc(a.companyName || a.company || '')}) and <strong>${esc(b.name)}</strong> (${esc(b.companyName || b.company || '')}): price per million tokens, context window, modalities and capabilities.</p>
+<p class="note">This URL compares the current flagship models of each lab and is refreshed with every build; the page address stays the same as flagships change.</p>
 <div class="wrap"><table class="cmp">
 <thead><tr><th></th><th>${esc(a.name)}</th><th>${esc(b.name)}</th></tr></thead>
 <tbody>
@@ -290,6 +312,69 @@ ${rows}
 ${diffs.map(d => `<li>${d}</li>`).join('\n')}
 </ul>
 <p><a class="cta" href="../#compare">Open the live side-by-side comparison →</a></p>`;
+}
+
+function csvCell(v) {
+  if (v === null || v === undefined) return '';
+  const s = String(v);
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function buildModelsCsv(models) {
+  const head = ['id', 'name', 'lab', 'context_window', 'max_output', 'input_price_per_1m', 'output_price_per_1m', 'free', 'image_in', 'pdf_in', 'audio_in', 'video_in', 'reasoning', 'tools', 'open_weights', 'knowledge_cutoff', 'release_date', 'openrouter_url'];
+  const rows = models.map(m => [
+    m.id, m.name, m.companyName || m.company || '',
+    m.context ?? '', m.maxOutput ?? '',
+    m.pricing && m.pricing.input != null ? m.pricing.input : '',
+    m.pricing && m.pricing.output != null ? m.pricing.output : '',
+    isFree(m) ? 'true' : 'false',
+    hasCap(m, 'imageIn') ? 'true' : 'false',
+    hasCap(m, 'pdfIn') ? 'true' : 'false',
+    hasCap(m, 'audioIn') ? 'true' : 'false',
+    hasCap(m, 'videoIn') ? 'true' : 'false',
+    (hasCap(m, 'reasoning') || (m.reasoning && m.reasoning.supported)) ? 'true' : 'false',
+    hasCap(m, 'tools') ? 'true' : 'false',
+    (m.openWeights === true || hasCap(m, 'openWeights')) ? 'true' : 'false',
+    m.knowledgeCutoff || '', m.releaseDate || '',
+    m.openrouterUrl || '',
+  ].map(csvCell).join(','));
+  return head.join(',') + '\n' + rows.join('\n') + '\n';
+}
+
+function xmlEsc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function buildFeed(snapshot, baseUrl) {
+  const changes = (snapshot.meta && Array.isArray(snapshot.meta.changes) ? snapshot.meta.changes : []).slice(0, 60);
+  const built = (snapshot.meta && snapshot.meta.fetchedAt) || new Date().toISOString();
+  const items = changes.map(c => {
+    const at = new Date(c.at || built);
+    const when = isNaN(at.getTime()) ? built : at.toISOString();
+    const what = c.detail || (c.type === 'added' ? 'New model listed' : c.type === 'removed' ? 'Model delisted' : 'Model updated');
+    const title = `${c.name || c.modelId || 'Model'}${c.companyName ? ' (' + c.companyName + ')' : ''} - ${c.type || 'change'}: ${what}`.slice(0, 180);
+    return `  <item>\n    <title>${xmlEsc(title)}</title>\n    <link>${xmlEsc(baseUrl + '/#models')}</link>\n    <guid isPermaLink="false">${xmlEsc(String(c.type || 'change') + ':' + String(c.modelId || '') + ':' + when)}</guid>\n    <pubDate>${xmlEsc(new Date(when).toUTCString())}</pubDate>\n    <description>${xmlEsc(`${what} - ${c.modelId || ''}`)}</description>\n  </item>`;
+  }).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n<channel>\n<title>Model Radar — AI model changes</title>\n<link>${xmlEsc(baseUrl + '/')}</link>\n<atom:link href="${xmlEsc(baseUrl + '/feed.xml')}" rel="self" type="application/rss+xml"/>\n<description>New AI models, price changes and capability updates detected by Model Radar's live catalogue.</description>\n<lastBuildDate>${xmlEsc(new Date(built).toUTCString())}</lastBuildDate>\n${items}\n</channel>\n</rss>\n`;
+}
+
+function buildEmbedSnippet(models, baseUrl) {
+  const top = models.filter(m => m.pricing && !isFree(m) && Number.isFinite(m.pricing.input) && Number.isFinite(m.pricing.output))
+    .slice().sort((a, b) => blended(a) - blended(b)).slice(0, 10);
+  const cell = 'padding:6px 10px;border-top:1px solid #1d283c';
+  const rows = top.map(m => `    <tr><td style="${cell}">${esc(m.name)}</td><td style="${cell};text-align:right">${fmtCtx(m.context)}</td><td style="${cell};text-align:right">${fmtPrice(m.pricing.input)}</td><td style="${cell};text-align:right">${fmtPrice(m.pricing.output)}</td></tr>`).join('\n');
+  return `<table style="border-collapse:collapse;width:100%;max-width:560px;font:13px/1.5 system-ui,-apple-system,Segoe UI,Arial,sans-serif;background:#0b0f1a;color:#e6edf7;border:1px solid #1d283c;border-radius:8px">
+  <thead>
+    <tr><th colspan="4" style="padding:10px;text-align:left">Cheapest AI models — live prices per 1M tokens</th></tr>
+    <tr><th style="padding:8px 10px;text-align:left">Model</th><th style="padding:8px 10px;text-align:right">Context</th><th style="padding:8px 10px;text-align:right">Input</th><th style="padding:8px 10px;text-align:right">Output</th></tr>
+  </thead>
+  <tbody>
+${rows}
+  </tbody>
+  <tfoot>
+    <tr><td colspan="4" style="padding:10px;border-top:1px solid #1d283c">Prices by <a href="${esc(baseUrl)}/models/cheapest.html" style="color:#7cc4ff">Model Radar</a> — updated every build; re-copy for fresh prices.</td></tr>
+  </tfoot>
+</table>`;
 }
 
 export function buildSeoPages(snapshot, opts = {}) {
@@ -353,6 +438,82 @@ ${list.length ? modelTable(list, list.length) : '<p>No models currently match th
     }));
     urls.push({ loc: canonical, lastmod });
   }
+
+  // 3b. Open dataset (CSV) + dataset page
+  write(path.join('data', 'models.csv'), buildModelsCsv(models));
+  {
+    const canonical = baseUrl + '/dataset.html';
+    const title = 'Model Radar Open Dataset — AI Model Pricing & Capabilities (CSV / JSON)';
+    const desc = `Download the live Model Radar dataset of ${models.length} AI models: pricing per million tokens, context window, modalities, reasoning and open-weight flags as CSV or JSON.`;
+    const body = `<h1>Model Radar Open Dataset</h1>
+<p class="lede">The full live catalogue as machine-readable files, rebuilt with every sync: ${models.length} models from ${(snapshot.labs || []).length} labs.</p>
+<ul>
+<li><a href="./data/models.csv">data/models.csv</a> — one row per model: id, name, lab, context window, max output, input/output price per 1M tokens, free flag, image/PDF/audio/video input, reasoning, tools, open weights, knowledge cutoff, release date, OpenRouter URL.</li>
+<li><a href="./data/snapshot.json">data/snapshot.json</a> — full JSON snapshot (models, labs, platforms, pricing variants, benchmarks, change feed).</li>
+<li><a href="./feed.xml">feed.xml</a> — RSS feed of new models, price moves and capability changes.</li>
+</ul>
+<p class="note">Source data is aggregated from public catalogues (OpenRouter Models API, models.dev, Artificial Analysis, Design Arena). Prices are USD per 1M tokens and change frequently. Please attribute Model Radar and the upstream sources when reusing.</p>
+<p><a class="cta" href="./">Open the live dashboard →</a></p>`;
+    write('dataset.html', pageShell({ title, description: desc, canonical, depth: 0, body, assetVersion, jsonLd: { '@context': 'https://schema.org', '@type': 'DataCatalog', name: 'Model Radar Open Dataset', description: desc, url: canonical } }));
+    urls.push({ loc: canonical, lastmod });
+  }
+
+  // 3c. Embed page (copy-paste snippet, no scripts, no iframe)
+  {
+    const canonical = baseUrl + '/embed.html';
+    const snippet = buildEmbedSnippet(models, baseUrl);
+    const title = 'Embed Model Radar — Free AI Model Price Table Snippet';
+    const desc = 'Copy-paste HTML snippet showing the cheapest AI models with context window and input/output prices, powered by Model Radar.';
+    const body = `<h1>Embed Model Radar — AI Model Price Table</h1>
+<p class="lede">Paste this self-contained HTML snippet into any blog post or docs page. It lists the 10 cheapest paid models with live prices from Model Radar, needs no scripts, and links back to the live ranking.</p>
+<h2>Copy-paste snippet</h2>
+<pre><code>${esc(snippet)}</code></pre>
+<h2>Live preview</h2>
+${snippet}
+<p class="note">The snippet is a snapshot of this build. For fresh prices at all times, link to the <a href="./models/cheapest.html">cheapest models page</a> or pull the <a href="./data/models.csv">open CSV dataset</a>.</p>`;
+    write('embed.html', pageShell({ title, description: desc, canonical, depth: 0, body, assetVersion, jsonLd: { '@context': 'https://schema.org', '@type': 'WebPage', name: 'Embed Model Radar', description: desc, url: canonical } }));
+    urls.push({ loc: canonical, lastmod });
+  }
+
+  // 3d. Sponsor page
+  {
+    const canonical = baseUrl + '/sponsor.html';
+    const title = 'Sponsor Model Radar — Featured Listings for AI Platforms & Model Makers';
+    const desc = 'Reach developers comparing AI model pricing, context windows and capabilities. Featured placement options for model makers, routers and API platforms.';
+    const body = `<h1>Sponsor Model Radar</h1>
+<p class="lede">Model Radar is a live comparison dashboard and static catalogue used by developers who compare AI model pricing, context windows, modalities and platforms.</p>
+<h2>Placement options</h2>
+<ul>
+<li><b>Featured listing</b> — highlighted placement for a platform, router or model maker on the dashboard and catalogue pages, clearly labelled as sponsored.</li>
+<li><b>Sponsored comparison</b> — a labelled note on a relevant category or comparison page.</li>
+<li><b>Custom</b> — tell us what you have in mind.</li>
+</ul>
+<p class="note">Sponsorships never change model data, prices, rankings or comparisons. All paid placements are disclosed.</p>
+<p>Get in touch via the project repository: <a href="https://github.com/revatverma/model-radar">github.com/revatverma/model-radar</a>.</p>`;
+    write('sponsor.html', pageShell({ title, description: desc, canonical, depth: 0, body, assetVersion, jsonLd: { '@context': 'https://schema.org', '@type': 'WebPage', name: 'Sponsor Model Radar', description: desc, url: canonical } }));
+    urls.push({ loc: canonical, lastmod });
+  }
+
+  // 3e. Affiliate disclosure
+  {
+    const canonical = baseUrl + '/disclosure.html';
+    const title = 'Affiliate Disclosure | Model Radar';
+    const desc = 'How Model Radar may earn from outbound affiliate or referral links, and why it never affects prices, rankings or comparison data.';
+    const body = `<h1>Affiliate Disclosure</h1>
+<p class="lede">Model Radar is free to use. To support hosting and data refresh, some outbound links on this site may be affiliate or referral links.</p>
+<h2>What this means</h2>
+<ul>
+<li>If you sign up or purchase through an affiliate or referral link, Model Radar may earn a commission or credit at no extra cost to you.</li>
+<li>Model data, prices, capabilities, rankings and side-by-side comparisons are generated from public catalogues and are never influenced by affiliate relationships or sponsorships.</li>
+<li>Paid or sponsored placements are always labelled.</li>
+</ul>
+<p>Questions or corrections: open an issue at <a href="https://github.com/revatverma/model-radar">github.com/revatverma/model-radar</a>.</p>`;
+    write('disclosure.html', pageShell({ title, description: desc, canonical, depth: 0, body, assetVersion, jsonLd: { '@context': 'https://schema.org', '@type': 'WebPage', name: 'Affiliate Disclosure', description: desc, url: canonical } }));
+    urls.push({ loc: canonical, lastmod });
+  }
+
+  // 3f. RSS change feed
+  write('feed.xml', buildFeed(snapshot, baseUrl));
 
   // 4. sitemap.xml
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
