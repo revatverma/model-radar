@@ -1,0 +1,72 @@
+name: Build and deploy Model Radar
+
+# Rebuilds the static catalogue and deploys dist/ to GitHub Pages:
+#  - on every push to main
+#  - every 30 minutes (new models, price moves and platforms are picked up on the next build)
+#  - manually from the Actions tab (Run workflow)
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  BUILD_INTERVAL_MINUTES: "30"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Fetch previous published snapshot (for change detection)
+        env:
+          SNAPSHOT_URL: ${{ vars.SNAPSHOT_URL }}
+        run: |
+          if [ -n "$SNAPSHOT_URL" ]; then
+            curl -fsSL --max-time 25 "$SNAPSHOT_URL" -o "$RUNNER_TEMP/previous-snapshot.json" || echo "Previous snapshot unavailable - change feed will be seeded."
+          else
+            echo "SNAPSHOT_URL repository variable not set - change feed will be seeded from newest listings."
+          fi
+
+      - name: Export static catalogue and site
+        run: node scripts/export-static.mjs --previous "$RUNNER_TEMP/previous-snapshot.json"
+
+      - name: Pre-deploy security check
+        run: node scripts/security-check.mjs
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload static site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
