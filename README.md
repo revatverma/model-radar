@@ -1,78 +1,100 @@
 # Model Radar — live AI model intelligence dashboard
 
-**Live public website:** https://radar.revai.dev/ (custom domain on GitHub Pages; also reachable at https://revatverma.github.io/model-radar/, which redirects) — static build, rebuilt every 30 minutes by GitHub Actions
+> **Live website:** https://radar.revai.dev/ (GitHub Pages, rebuilt every 30 minutes). Repository: https://github.com/revatverma/model-radar (branch `main`).
 
-A local, zero-dependency dashboard of every AI model in the OpenRouter catalog, enriched with models.dev release metadata and 330+ access platforms (OpenRouter, Kilo Gateway, Vercel AI Gateway, Amazon Bedrock, Groq, …).
+This is the base dashboard with the best changes from v4 merged in: the **ALL / FREE / BEST editions**, the **hardened Node server** and security tests, the **static-site export pipeline** (GitHub Pages / Cloudflare Pages / Netlify), plus the frame guard and Service Worker header layer. There is no AI assistant and no API-key handling.
 
-## Run
+> This folder is the base dashboard upgraded with the best changes from v4: **ALL / FREE / BEST editions**, the **hardened Node server** and security tests, the **static-site export pipeline**, plus a synchronous **frame guard** and a **security-header Service Worker** for GitHub Pages. No AI assistant and no API keys.
 
-```bash
-cd C:\test-claude-openrouter\ai-models-radar
-node server.mjs
+## What is in v4
+
+| Area | Source | What it adds |
+|---|---|---|
+| Base dashboard | `ai-models-radar` (live) | Overview, Models, Platforms, Compare, Sources; 340 models / 57 labs / 330 platforms; charts with table twins; market intel; static export + `config.js` static mode; snapshot cache-buster; CSP/OG meta; `CNAME`; GitHub Actions + Netlify config; `DEPLOYMENT.md` |
+| ALL / FREE / BEST editions | `ai-models-radar-v2-best` / `v2` + new ALL mode | Edition switch in the header: **ALL** (default — the full 340-model catalogue, identical scope to the live base), **BEST** (models with an AA Intelligence Index, ranked by intelligence; 40 models at launch) and **FREE** (zero-cost base models or free-tier offers, free-value sort; 13 models at launch). Edition-specific hero stats, lede, badge, KPIs, charts, leaderboard and title. The choice is remembered in `localStorage` (`modelRadar.edition.v4`). |
+| Hardened server | `v3-deploy` | Security headers (CSP, HSTS in production, nosniff, frame deny, no-referrer, permissions policy, COOP/CORP), host-header guard, per-IP rate limit + global cooldown on `/api/refresh`, SSE client cap (500), request/header/keep-alive timeouts, explicit static-file allowlist, no wildcard CORS. Dockerfile (non-root), Render config, `.env.example`. |
+| Extra hardening (v4) | new | Same-origin (`Origin`) check on `POST /api/refresh`; loopback-only host guard by default; `127.0.0.1` default bind; `CNAME` is not served by the Node server; zero API keys and zero runtime dependencies. |
+| Security tests | `v3-deploy` + new | `security-check.mjs` (source guard, 12 checks), `security-test.mjs` (10 endpoint checks incl. cross-origin 403, foreign Host 403, `/api/ai` removed, `/ai.js` 404), `scripts/security-check.mjs` (static `dist/` scan, 14 checks). |
+
+### Deliberately not carried over from v3
+
+- **AI assistant** (`public/ai.js`, `POST /api/ai`, OpenRouter chat proxy, API-key handling, AI rate limits): removed by decision — v4 needs no API keys and sends no prompts to third parties.
+- **Serverless/Vercel variant** from v3-deploy: redundant with the static export + GitHub Actions pipeline; keeps v4 small.
+
+## Quick start (local live mode)
+
+```powershell
+cd C:\test-claude-openrouter\ai-models-radar-v4
+node server.mjs            # http://127.0.0.1:8792/  (or start-model-radar.cmd)
 ```
 
-Or double-click `start-model-radar.cmd`. The browser opens at **http://127.0.0.1:8792/**.
+No API keys, no configuration. The dashboard starts in **ALL** edition (full catalogue); click **FREE** or **BEST** in the header to switch.
 
-- No API keys, no npm install, Node 18+ (built-ins only).
-- Catalog refresh: every **5 minutes** automatically (`REFRESH_MINUTES` env overrides), plus the refresh button in the header.
-- Already registered in the Central Command Center (port 8792, card “AI Model Radar”).
+## Build and verify the static website (GitHub Pages / Cloudflare Pages / Netlify)
 
-## What is inside
+```powershell
+npm run check                 # syntax: server, front-end, scripts
+node security-check.mjs       # source guard (12 checks)
+node security-test.mjs        # isolated temp server + 11 endpoint security checks
+node scripts/export-static.mjs
+node scripts/security-check.mjs   # static dist/ scan (14 checks)
+node scripts/preview-static.mjs   # http://127.0.0.1:8795/ with production headers
+```
 
-| Tab | What it shows |
-|---|---|
-| **Overview** | Hero console, newest-model signal ticker, global filters (search, lab multi-select, pricing, 8 capability switches), KPI tiles, four charts (intelligence vs price scatter, monthly listings, median price by lab, capability heatmap — each with a table twin), six **Market intel** picks, latest arrivals and a live change feed. |
-| **Models** | 340 models as cards or a sortable table: pricing (input/output/cache/per-request), context, max output, modality & capability chips, AA Intelligence Index, “New” badges. Up to 4 models can be ticked for compare; click any model for its full dossier. |
-| **Platforms** | 330 providers grouped as Routers & gateways, Cloud & inference, and First-party APIs, with coverage meters, API base URLs, docs, SDK packages and env variable names. Click a platform to see the catalog models it serves. |
-| **Compare** | Side-by-side table of 2–4 models: pricing (with best-value tags and bars), capacity, modalities, capabilities, reasoning, benchmarks, platform availability, description. |
-| **Sources** | Every reference with links, live pipeline status, formulas, data dictionary, buyer checklist and caveats. |
+Or all at once: `npm run verify` (check + source guard + endpoint tests).
 
-## Data sources & references
+The static build keeps the base behaviour: 2 script files (`config.js`, `app.js`), no AI code, polls `./data/snapshot.json` every 60 s (with a cache-busting query for GitHub Pages' ~10-minute CDN cache), hot-swaps on a new `versionId`, and the included GitHub Actions workflow rebuilds on push, on the offset cron `7,37 * * * *` and manually, running the security scan before every deploy.
 
-- **OpenRouter Models API** — `https://openrouter.ai/api/v1/models` ([catalog](https://openrouter.ai/models), [docs](https://openrouter.ai/docs)): model IDs, pricing, context, modalities, parameters, reasoning, endpoints, benchmarks.
-- **models.dev** — `https://models.dev/api.json` ([site](https://models.dev)): release dates, knowledge cutoffs, reasoning options, open weights, 330 providers and their model lists/API bases/docs/SDKs.
-- **Artificial Analysis** — https://artificialanalysis.ai — Intelligence, Coding Agent and category indices (republished in OpenRouter's catalog).
-- **Design Arena** — https://www.designarena.ai — Elo, rank and win rate per category (republished in OpenRouter's catalog).
-
-## How live refresh works
-
-1. `server.mjs` fetches both catalogs in parallel, normalises them (grouping `:batch`, `:free`, `:tee` offers under one model and attaching `~…-latest` aliases to their targets), and diffs against the previous snapshot.
-2. New models, price moves, context/output changes, new capability flags and new platforms are appended to the change feed (`data/changes.json`).
-3. The snapshot is persisted to `data/snapshot.json`, so a restart serves the last good data immediately.
-4. Open browser tabs receive an SSE `updated` event (`/api/events`) and re-render in place without losing filters or the compare selection; the header shows `LIVE`, sync age and the auto-refresh countdown. A 12-second `/api/status` poll is the fallback.
-5. If a fetch fails, the last good snapshot stays in place and the error is surfaced in the header/status.
-
-## API (local)
+## API (local/server mode)
 
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/models` | Normalised snapshot: `meta`, `models`, `labs`, `platforms`, `changes`. |
-| `GET /api/status` | Sync state, next refresh time, source health. |
-| `POST /api/refresh` | Trigger a sync now. |
-| `GET /api/events` | Server-Sent Events: `updated`, `status`, `hello`. |
-| `GET /api/health` | Lightweight health probe. |
+| `GET /api/status` | Sync state, next refresh, source health. |
+| `POST /api/refresh` | Trigger a sync (same-origin only, per-IP rate-limited, 60 s cooldown). |
+| `GET /api/events` | Server-Sent Events (`updated`, `status`, `hello`), capped at 500 clients. |
+| `GET /api/health` | Health probe. |
 
-## Deploy as a public static website
-
-Model Radar also builds to a static site (no server, no API keys, no database in production):
-
-```powershell
-node scripts/export-static.mjs        # builds dist/ with data/snapshot.json + static config.js + _headers
-node scripts/security-check.mjs       # 14 pre-deploy checks (secrets, CSP, headers, XSS sinks, links…)
-node scripts/preview-static.mjs       # local preview on http://127.0.0.1:8795/ with production headers
-```
-
-- `public/config.js` selects runtime mode: local live server (API + SSE) or static snapshot (polls `data/snapshot.json` every 60 s and hot-swaps when a new build appears).
-- Included deployment: **GitHub Actions + GitHub Pages** (`.github/workflows/deploy.yml`) rebuilds every 30 minutes, runs the security check, and deploys `dist/`. `netlify.toml` and `dist/_headers` cover Cloudflare Pages / Netlify.
-- Full step-by-step guide, hosting comparison, security checklist and troubleshooting: **[DEPLOYMENT.md](DEPLOYMENT.md)**.
-- Never push the parent `C:\test-claude-openrouter` folder (it holds local secrets); push `ai-models-radar` as its own repository.
+There is **no** `/api/ai` endpoint and no AI key handling in v4.
 
 ## Environment variables
 
-- `MODEL_RADAR_PORT` — preferred port (default `8792`; falls forward if busy).
-- `REFRESH_MINUTES` — auto-refresh interval (default `5`, minimum `1`).
-- `MODEL_RADAR_NO_OPEN=1` — do not open a browser on start.
+| Variable | Default | Notes |
+|---|---|---|
+| `PORT` / `MODEL_RADAR_PORT` | `8792` | Preferred port (falls forward if busy). |
+| `HOST` | `127.0.0.1` | Set `0.0.0.0` in containers/PaaS (Dockerfile/render.yaml do this). |
+| `ALLOWED_HOSTS` | (empty) | Comma-separated Host allowlist — set in production. Loopback binds only answer to localhost names. |
+| `TRUST_PROXY` | off | `1` behind a reverse proxy / PaaS to read `X-Forwarded-For` / `CF-Connecting-IP`. |
+| `REFRESH_RATE_MAX` | `5` | Refresh triggers per hour per IP. |
+| `REFRESH_COOLDOWN_MS` | `60000` | Minimum gap between refresh triggers. |
+| `REFRESH_MINUTES` | `5` | Catalogue auto-refresh interval. |
+| `NODE_ENV` | (unset) | `production` enables HSTS. |
+| `MODEL_RADAR_NO_OPEN` | (unset) | `1` = do not open a browser on start. |
+
+## Files
+
+| Path | Purpose |
+|---|---|
+| `server.mjs` | Hardened Node server (local/PaaS) + exports normaliser for the static export. |
+| `public/index.html`, `styles.css`, `app.js`, `charts.js` | Dashboard (base + FREE/BEST editions). |
+| `public/config.js`, `CNAME` | Runtime mode config (static export overwrites `dist/config.js`) and custom-domain file. |
+| `scripts/export-static.mjs` | Static website builder (`dist/`). |
+| `scripts/security-check.mjs` | Pre-deploy scan for `dist/` (14 checks). |
+| `scripts/preview-static.mjs` | Local preview with production headers. |
+| `security-check.mjs` | Source-tree security guard (12 checks). |
+| `security-test.mjs` | Endpoint security tests (isolated temp server, 11 checks). |
+| `.github/workflows/deploy.yml` | Scheduled GitHub Pages build/deploy (cron `7,37 * * * *`). |
+| `Dockerfile`, `render.yaml`, `.env.example`, `DEPLOY.md` | Node-server deployment options (Docker, Render, VPS). |
+| `DEPLOYMENT.md`, `SECURITY.md` | Static-site runbook (incl. custom domain) and security notes. |
+
+## Security summary
+
+- No secrets, no API keys, no outbound calls from the browser; `data/` and `dist/` are gitignored.
+- Strict CSP (meta + header), HSTS in production, nosniff, frame deny, no-referrer, permissions policy, COOP/CORP, no CORS headers.
+- Same-origin enforcement on `POST /api/refresh`, host-header guard, refresh rate limit + cooldown, SSE cap, timeouts, static allowlist, generic error messages.
+- No eval / dynamic code; HTML interpolation through `esc()`; chart tooltips via `textContent`; external links carry `rel="noopener noreferrer"`.
+- Zero runtime dependencies (`npm audit` has nothing to audit).
 
 ## Caveats
 
-Prices are OpenRouter list prices at sync time; benchmark coverage is partial and republished from OpenRouter's catalog; platform matching uses model IDs from models.dev, so counts are a conservative lower bound. Full caveats and attribution are in the **Sources** tab.
+Prices are OpenRouter list prices at sync time; benchmark coverage is partial and republished from OpenRouter's catalog (Artificial Analysis, Design Arena); platform matching via models.dev is a conservative lower bound. Editions scope the dashboard: **ALL** (default) shows the full 340-model catalogue, **BEST** shows the 40 benchmarked models, and **FREE** shows the 13 zero-cost / free-tier models at launch. Full notes are in `SECURITY.md` and the Sources tab.

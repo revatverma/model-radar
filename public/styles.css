@@ -960,3 +960,166 @@ button.feed-item:last-child { border-bottom: 0; }
   .intel-grid, .buyer-grid { grid-template-columns: 1fr; }
   .src-card, .doc-panel { padding: 15px; }
 }
+
+/* ==========================================================================
+   V2 — editions, leaderboards, spotlight and free-tier mini charts
+   ========================================================================== */
+.edition-switch {
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+  border-radius: 999px; border: 1px solid var(--line-strong);
+  background: rgba(8, 14, 28, 0.72); backdrop-filter: blur(12px);
+}
+.ed-label {
+  font: 700 8.5px/1 var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--ink-3); padding: 0 8px 0 9px;
+}
+.ed-btn {
+  appearance: none; border: 0; background: transparent; color: var(--ink-3);
+  font: 800 10px/1 var(--font-mono); letter-spacing: 0.12em;
+  padding: 7px 11px; border-radius: 999px; cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+.ed-btn:hover { color: var(--ink); }
+.ed-btn.on {
+  color: #04121f; background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  box-shadow: 0 6px 18px rgba(56, 189, 248, 0.32);
+}
+#edBest.ed-btn.on {
+  color: #1a1204; background: linear-gradient(135deg, #fbbf24, #f472b6);
+  box-shadow: 0 6px 18px rgba(251, 191, 21, 0.3);
+}
+
+.edition-badge {
+  display: inline-flex; align-items: center; gap: 8px; align-self: flex-start;
+  margin: 2px 0 10px; padding: 6px 11px; border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.1);
+  color: #bfe9ff; font: 800 9px/1 var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase;
+}
+.edition-badge::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 10px var(--accent);
+}
+body[data-edition="best"] .edition-badge {
+  color: #ffe6b0; border-color: rgba(251, 191, 21, 0.35); background: rgba(251, 191, 21, 0.1);
+}
+body[data-edition="best"] .edition-badge::before { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
+
+.lb-grid {
+  display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 16px; margin: 18px 0 8px;
+}
+.lb-panel { min-width: 0; }
+.lb-row {
+  width: 100%; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto auto auto;
+  gap: 10px; align-items: center; text-align: left; padding: 10px;
+  border: 0; border-radius: 12px; background: transparent; color: inherit;
+  cursor: pointer; transition: background 0.16s ease, transform 0.16s ease;
+}
+.lb-row:hover { background: rgba(56, 189, 248, 0.07); }
+.lb-row:focus-visible, .spot-card:focus-visible, .mini-bar-row:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+body[data-edition="best"] .lb-row:hover { background: rgba(251, 191, 21, 0.08); }
+.lb-rank { font: 800 11px/1 var(--font-mono); color: var(--accent); }
+body[data-edition="best"] .lb-rank { color: var(--warn); }
+.lb-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.lb-name {
+  font-weight: 650; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lb-name .chip { margin-left: 6px; vertical-align: 1px; }
+.lb-sub {
+  font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lb-stat { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 62px; }
+.lb-stat b { font: 800 13px/1 var(--font-mono); }
+.lb-stat small {
+  font: 700 8px/1 var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-3);
+}
+
+#spotlightList { display: grid; gap: 8px; }
+.spot-card {
+  position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 2px 10px;
+  padding: 12px; border: 1px solid var(--line); border-radius: 14px;
+  background: linear-gradient(160deg, rgba(17, 26, 46, 0.95), rgba(10, 16, 31, 0.95));
+  color: inherit; text-align: left; cursor: pointer; overflow: hidden;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+.spot-card:hover { transform: translateY(-1px); border-color: rgba(56, 189, 248, 0.4); }
+body[data-edition="best"] .spot-card:hover { border-color: rgba(251, 191, 21, 0.4); }
+.spot-rank {
+  grid-row: 1 / span 2; align-self: start; margin-top: 3px;
+  font: 800 11px/1 var(--font-mono); color: var(--accent);
+}
+body[data-edition="best"] .spot-rank { color: var(--warn); }
+.spot-top { display: flex; align-items: baseline; gap: 7px; }
+.spot-intel { font: 800 22px/1 var(--font-mono); letter-spacing: -0.02em; }
+.spot-intel-label { font: 800 8px/1 var(--font-mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink-3); }
+.spot-name { font-weight: 680; font-size: 13.5px; }
+.spot-sub { font-size: 11px; color: var(--ink-3); }
+.spot-bar {
+  grid-column: 2; height: 4px; border-radius: 99px; margin: 6px 0 4px;
+  background: rgba(148, 197, 255, 0.12); overflow: hidden;
+}
+.spot-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+body[data-edition="best"] .spot-bar i { background: linear-gradient(90deg, var(--warn), var(--pink)); }
+.spot-meta { grid-column: 2; font: 600 9.5px/1.4 var(--font-mono); color: var(--ink-3); }
+
+.mini-bars { display: grid; gap: 7px; }
+.mini-bar-row {
+  display: grid; grid-template-columns: minmax(90px, 1.2fr) minmax(60px, 1.4fr) auto;
+  gap: 9px; align-items: center; width: 100%; padding: 3px 0;
+  border: 0; background: none; color: inherit; text-align: left; cursor: pointer;
+}
+.mini-bar-row:hover .mini-bar-name { color: var(--accent-2); }
+.mini-bar-name {
+  font-size: 11.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mini-bar-track { height: 6px; border-radius: 99px; background: rgba(148, 197, 255, 0.1); overflow: hidden; }
+.mini-bar-track i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-3)); }
+.mini-bar-val { font: 800 10.5px/1 var(--font-mono); color: var(--ink); min-width: 22px; text-align: right; }
+.mini-section-label {
+  margin: 14px 0 8px; font: 800 9px/1 var(--font-mono); letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--ink-3);
+}
+.mini-cap-row {
+  display: grid; grid-template-columns: 20px minmax(90px, 1fr) minmax(50px, 1.2fr) auto;
+  gap: 8px; align-items: center; padding: 3px 0;
+}
+.mini-cap-ic { color: var(--accent-2); display: inline-flex; }
+.mini-cap-ic .ico { width: 13px; height: 13px; }
+.mini-cap-label { font-size: 11px; color: var(--ink-2); }
+.mini-cap-track { height: 5px; border-radius: 99px; background: rgba(148, 197, 255, 0.1); overflow: hidden; }
+.mini-cap-track i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent-3)); }
+.mini-cap-val { font: 800 10px/1 var(--font-mono); color: var(--ink); text-align: right; white-space: nowrap; }
+.mini-cap-val small { color: var(--ink-3); font-weight: 600; }
+
+.v2-edition-card {
+  border-color: rgba(56, 189, 248, 0.28);
+  background: linear-gradient(120deg, rgba(56, 189, 248, 0.1), rgba(139, 92, 246, 0.06));
+}
+body[data-edition="best"] .v2-edition-card {
+  border-color: rgba(251, 191, 21, 0.28);
+  background: linear-gradient(120deg, rgba(251, 191, 21, 0.1), rgba(244, 114, 182, 0.06));
+}
+.v2-edition-card h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 14px; }
+.v2-edition-card h3 .ico { width: 16px; height: 16px; color: var(--accent); }
+body[data-edition="best"] .v2-edition-card h3 .ico { color: var(--warn); }
+.v2-edition-card p { margin: 0; color: var(--ink-2); font-size: 12.5px; line-height: 1.55; }
+
+@media (max-width: 1180px) {
+  .lb-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  .lb-row { grid-template-columns: 28px minmax(0, 1fr); }
+  .lb-stat { display: none; }
+  .ed-label { display: none; }
+  .edition-switch { margin-left: auto; }
+}
+
+/* Header fit with the ALL/FREE/BEST edition switch on laptop widths (prevents overflow when Compare badge is shown) */
+@media (max-width: 1520px) {
+  .header-inner { gap: 12px; }
+  .nav { margin-left: 0; }
+  .nav-btn { padding: 0 12px; }
+  .header-right { gap: 8px; }
+  .ed-label { display: none; }
+  .ed-btn { padding: 7px 9px; }
+}

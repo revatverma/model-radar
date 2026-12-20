@@ -64,6 +64,7 @@ const state = {
   labs: [],
   platforms: [],
   view: 'overview',
+  edition: 'free',
   filters: { q: '', labs: new Set(), caps: new Set(), price: 'all' },
   sort: 'newest',
   layout: 'cards',
@@ -188,6 +189,60 @@ function blendedPrice(m) {
 const byId = id => state.modelById.get(id);
 
 // ---------------------------------------------------------------------------
+// Editions: FREE (zero-cost models + free-tier offers) vs BEST (AA leaders)
+// ---------------------------------------------------------------------------
+const EDITION_KEY = 'modelRadar.edition.v4';
+const DEFAULT_EDITION = 'all';
+const EDITION_META = {
+  all: {
+    label: 'ALL',
+    badge: 'ALL MODELS · FULL CATALOG',
+    lede: 'Track pricing, context, benchmarks and exactly what each model supports — text, image, PDF, audio, video, reasoning and tools — across every model maker and the platforms that serve them, including OpenRouter, Kilo Gateway and Vercel AI Gateway.',
+  },
+  free: {
+    label: 'FREE TIER',
+    badge: 'FREE TIER EDITION · ZERO-COST MODELS',
+    lede: 'Every zero-cost model and free-tier offer in the catalog — pricing variants, modalities, reasoning, context and the platforms that carry them — refreshed live. No key, no usage fees.',
+  },
+  best: {
+    label: 'BEST',
+    badge: 'BEST MODELS EDITION · INTELLIGENCE LEADERS',
+    lede: 'The strongest measured models on the Artificial Analysis Intelligence Index — pricing, context, modalities, reasoning, benchmarks and the platforms that serve them — refreshed live.',
+  },
+};
+function loadEdition() {
+  try {
+    const e = localStorage.getItem(EDITION_KEY);
+    return Object.prototype.hasOwnProperty.call(EDITION_META, e) ? e : DEFAULT_EDITION;
+  } catch { return 'all'; }
+}
+function saveEdition(e) {
+  try { localStorage.setItem(EDITION_KEY, e); } catch { /* ignore */ }
+}
+function freeVariantCount(m) { return (m.variants || []).filter(v => v.free).length; }
+function isFreeModel(m) { return Boolean(m.pricing && m.pricing.free) || freeVariantCount(m) > 0; }
+function intelOf(m) {
+  const a = m && m.benchmarks && m.benchmarks.aa;
+  return a && typeof a.intelligence === 'number' ? a.intelligence : null;
+}
+function valueScore(m) {
+  const b = blendedPrice(m), i = intelOf(m);
+  return (i !== null && b !== null && b > 0) ? i / b : null;
+}
+function capCount(m) {
+  const c = m.caps || {};
+  let n = 0;
+  for (const k of Object.keys(c)) if (c[k]) n++;
+  return n;
+}
+function editionScope() {
+  if (state.edition === 'all') return state.models;
+  if (state.edition === 'best') return state.models.filter(m => intelOf(m) !== null);
+  return state.models.filter(isFreeModel);
+}
+function editionMeta() { return EDITION_META[state.edition] || EDITION_META.all; }
+
+// ---------------------------------------------------------------------------
 // Toasts
 // ---------------------------------------------------------------------------
 function toast(html, opts = {}) {
@@ -289,13 +344,53 @@ function updateNav() {
 }
 
 // ---------------------------------------------------------------------------
+// Editions
+// ---------------------------------------------------------------------------
+function updateEditionUI() {
+  const ed = state.edition;
+  for (const [id, val] of [['#edAll', 'all'], ['#edFree', 'free'], ['#edBest', 'best']]) {
+    const btn = $(id);
+    if (btn) { btn.classList.toggle('on', ed === val); btn.setAttribute('aria-pressed', String(ed === val)); }
+  }
+  const badge = $('#heroEdition');
+  if (badge) badge.textContent = editionMeta().badge;
+  const lede = $('#heroLede');
+  if (lede) lede.textContent = editionMeta().lede;
+  document.body.dataset.edition = ed;
+  document.title = ed === 'best' ? 'Model Radar — Best Models' : (ed === 'free' ? 'Model Radar — Free Tier' : 'Model Radar — Live AI Model Intelligence');
+}
+
+function applyEditionDefaults() {
+  state.filters.price = 'all';
+  state.sort = state.edition === 'free' ? 'free-value' : (state.edition === 'best' ? 'intel-desc' : 'newest');
+  const ps = $('#priceSelect'); if (ps) ps.value = state.filters.price;
+  const ss = $('#sortSelect'); if (ss) ss.value = state.sort;
+  syncRailInputs();
+}
+
+function setEdition(e) {
+  if (!EDITION_META[e] || state.edition === e) return;
+  state.edition = e;
+  saveEdition(e);
+  updateEditionUI();
+  applyEditionDefaults();
+  initChartsGrid();
+  state.shown = PAGE_SIZE_MODELS;
+  state.plat.shown = PAGE_SIZE_PLATFORMS;
+  renderCurrentView();
+  const n = filteredModels().length;
+  toast(`${ico('bolt')} <b>${editionMeta().label} edition active</b> — ${fmtInt(n)} model${n === 1 ? '' : 's'} in scope.`);
+}
+
+// ---------------------------------------------------------------------------
 // Filtering + sorting
 // ---------------------------------------------------------------------------
 function filteredModels() {
   const q = state.filters.q.trim().toLowerCase();
   const labs = state.filters.labs, caps = state.filters.caps, price = state.filters.price;
   const out = [];
-  for (const m of state.models) {
+  const pool = editionScope();
+  for (const m of pool) {
     if (labs.size && !labs.has(m.company)) continue;
     if (price === 'free' && !m.pricing.free) continue;
     if (price === 'paid' && m.pricing.free) continue;
@@ -325,6 +420,8 @@ function sortModels(list) {
     case 'price-desc': arr.sort((a, b) => (b.pricing.input ?? -1) - (a.pricing.input ?? -1) || b.createdEpoch - a.createdEpoch); break;
     case 'context-desc': arr.sort((a, b) => (b.context || 0) - (a.context || 0)); break;
     case 'name-asc': arr.sort((a, b) => a.name.localeCompare(b.name)); break;
+    case 'free-value': arr.sort((a, b) => (Number(b.pricing.free) - Number(a.pricing.free)) || (freeVariantCount(b) - freeVariantCount(a)) || newestTs(b) - newestTs(a)); break;
+    case 'best-value': arr.sort((a, b) => (valueScore(b) || 0) - (valueScore(a) || 0) || intelOf(b) - intelOf(a)); break;
     default: arr.sort((a, b) => newestTs(b) - newestTs(a) || b.createdEpoch - a.createdEpoch || a.name.localeCompare(b.name));
   }
   return arr;
@@ -438,10 +535,14 @@ function buildRail() {
 function buildLabsList() {
   const host = $('#labsList', railEl);
   if (!host) return;
-  host.innerHTML = state.labs.map(l => {
+  const pool = editionScope();
+  const counts = new Map();
+  for (const m of pool) counts.set(m.company, (counts.get(m.company) || 0) + 1);
+  const labs = state.labs.filter(l => counts.has(l.key));
+  host.innerHTML = labs.map(l => {
     const checked = state.filters.labs.has(l.key) ? 'checked' : '';
-    return `<label class="lab-opt"><input type="checkbox" data-lab="${escAttr(l.key)}" ${checked}><span class="lab-dot" style="background:${escAttr(l.color)}"></span><span class="ln">${esc(l.name)}</span>${l.kind === 'router' ? '<span class="lk">ROUTER</span>' : ''}<span class="lc">${l.count}</span></label>`;
-  }).join('') + `<div class="d-note" style="padding:8px 8px 2px">${fmtInt(state.models.length)} models across ${state.labs.length} labs. Tick several labs to combine them.</div>`;
+    return `<label class="lab-opt"><input type="checkbox" data-lab="${escAttr(l.key)}" ${checked}><span class="lab-dot" style="background:${escAttr(l.color)}"></span><span class="ln">${esc(l.name)}</span>${l.kind === 'router' ? '<span class="lk">ROUTER</span>' : ''}<span class="lc">${counts.get(l.key)}</span></label>`;
+  }).join('') + `<div class="d-note" style="padding:8px 8px 2px">${fmtInt(pool.length)} of ${fmtInt(state.models.length)} models in this edition · ${labs.length} labs. Tick several labs to combine them.</div>`;
 }
 
 function updateRailBadges() {
@@ -742,6 +843,7 @@ function renderCurrentView() {
     renderCharts(state.slice);
     renderMarketIntel(state.slice);
     renderLower(state.slice);
+    renderLeaderboards(state.slice);
   } else if (view === 'models') {
     ensureRailIn('models');
     state.slice = filteredModels();
@@ -763,14 +865,39 @@ function renderHero() {
   const meta = state.meta;
   if (!meta) return;
   const counts = meta.counts || {};
+  const isBest = state.edition === 'best';
+  const scope = editionScope();
   const now = Date.now();
-  const fresh = state.models.filter(m => isNewModel(m)).length;
-  const since7 = state.models.filter(m => { const t = newestTs(m); return t && now - t <= 7 * 86400000 && t <= now + 2 * 86400000; }).length;
-  $('#heroModels').textContent = fmtInt(counts.models);
-  $('#heroLabs').textContent = fmtInt(counts.labs);
-  $('#heroPlatforms').textContent = fmtInt(counts.platforms || state.platforms.length);
-  $('#heroNew').textContent = fmtInt(fresh);
-  $('#heroVariants').textContent = fmtInt(counts.variants);
+  const freeModels = state.models.filter(m => isFreeModel(m));
+  const freeVariants = state.models.reduce((s, m) => s + freeVariantCount(m), 0);
+  const freeLabs = new Set(freeModels.map(m => m.company)).size;
+  const since7 = scope.filter(m => { const t = newestTs(m); return t && now - t <= 7 * 86400000 && t <= now + 2 * 86400000; }).length;
+  const fresh21 = scope.filter(m => { const t = newestTs(m); return t && now - t <= 21 * 86400000 && t <= now + 2 * 86400000; }).length;
+  const labs = new Set(scope.map(m => m.company)).size;
+  const scored = scope.filter(m => intelOf(m) !== null);
+  const medIntel = medianArr(scored.map(m => intelOf(m)));
+  const isAll = state.edition === 'all';
+  $('#heroModels').textContent = fmtInt(scope.length);
+  const fl = $('#heroFigureLabel');
+  $('#heroStat3').textContent = 'New in last 21 days';
+  $('#heroStat3v').textContent = fmtInt(fresh21);
+  if (isAll) {
+    if (fl) fl.firstChild.nodeValue = 'models tracked live\n              ';
+    $('#heroStat1').textContent = 'Model makers';
+    $('#heroStat1v').textContent = fmtInt(labs);
+    $('#heroStat2').textContent = 'Platforms & routers';
+    $('#heroStat2v').textContent = fmtInt(counts.platforms ?? (state.platforms || []).length);
+    $('#heroStat4').textContent = 'Pricing variants';
+    $('#heroStat4v').textContent = fmtInt(counts.variants ?? state.models.reduce((s2, m) => s2 + (m.variants || []).length, 0));
+  } else {
+    if (fl) fl.firstChild.nodeValue = isBest ? 'top-rated models in this edition\n              ' : 'free-tier models in this edition\n              ';
+    $('#heroStat1').textContent = isBest ? 'Top-rated models' : 'Free models';
+    $('#heroStat1v').textContent = fmtInt(isBest ? scored.length : freeModels.length);
+    $('#heroStat2').textContent = isBest ? 'Labs ranked' : 'Free offers';
+    $('#heroStat2v').textContent = fmtInt(isBest ? labs : freeVariants);
+    $('#heroStat4').textContent = isBest ? 'Median Intel' : 'Labs with free';
+    $('#heroStat4v').textContent = isBest ? (medIntel === null ? '—' : String(Math.round(medIntel))) : fmtInt(freeLabs);
+  }
   $('#heroRefreshMin').textContent = String(meta.refreshMinutes || 5);
   const srcOk = ['openrouter', 'modelsdev'].filter(k => meta.sources && meta.sources[k] && meta.sources[k].ok).length;
   $('#heroSourceCount').textContent = String(srcOk);
@@ -800,8 +927,10 @@ function kpiHtml(icon, label, value, note) {
 
 function renderKpis(slice) {
   const host = $('#overviewKpis');
+  if (!host) return;
   const n = slice.length;
   const total = state.models.length;
+  const isBest = state.edition === 'best';
   const labs = new Set(slice.map(m => m.company));
   const dom = new Date();
   const ym = `${dom.getUTCFullYear()}-${String(dom.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -811,18 +940,36 @@ function renderKpis(slice) {
   const paidInputs = slice.filter(m => typeof m.pricing.input === 'number' && m.pricing.input > 0).map(m => m.pricing.input);
   const med = medianArr(paidInputs);
   const freeCount = slice.filter(m => m.pricing.free).length;
-  const monthName = MONTHS[dom.getUTCMonth()] + ' ' + dom.getUTCFullYear();
+  const freeVarCount = slice.reduce((s, m) => s + freeVariantCount(m), 0);
+  const scored = slice.filter(m => intelOf(m) !== null);
+  const avgIntel = scored.length ? scored.reduce((s, m) => s + intelOf(m), 0) / scored.length : null;
+  const top = slice.slice().sort((a, b) => intelOf(b) - intelOf(a))[0];
+  const monthLabel = MONTHS[dom.getUTCMonth()] + ' ' + dom.getUTCFullYear();
   const medianText = med === null ? '—' : `${fmtUsd(med)}<small>/1M</small>`;
-  host.innerHTML = [
+  host.innerHTML = state.edition === 'all' ? [
     kpiHtml('layers', 'Models in view', fmtInt(n), `of ${fmtInt(total)} tracked live`),
     kpiHtml('cpu', 'Labs & authors', fmtInt(labs.size), `${state.labs.length} in the full catalog`),
-    kpiHtml('bolt', 'Listed this month', fmtInt(monthListed), `${monthName} · OpenRouter listings`),
+    kpiHtml('bolt', 'Listed this month', fmtInt(monthListed), `${monthLabel} · OpenRouter listings`),
     kpiHtml('spark', 'Reasoning-capable', `${pct(reason, n)}<small>%</small>`, `${fmtInt(reason)} of ${fmtInt(n)} models`),
     kpiHtml('image', 'Multimodal input', `${pct(mm, n)}<small>%</small>`, `${fmtInt(mm)} accept image, PDF, audio or video`),
     kpiHtml('database', 'Median input price', medianText, med === null ? 'No paid pricing in this slice' : `${fmtInt(paidInputs.length)} paid · ${fmtInt(freeCount)} free models`),
+  ].join('') : isBest ? [
+    kpiHtml('layers', 'Top-rated models in scope', fmtInt(n), `of ${fmtInt(total)} tracked · ${labs.size} labs`),
+    kpiHtml('star', 'Average AA Intelligence', avgIntel === null ? '—' : String(Math.round(avgIntel)), `${fmtInt(scored.length)} scored · top ${top ? esc(top.name) : '—'}`),
+    kpiHtml('spark', 'Reasoning-capable', `${pct(reason, n)}<small>%</small>`, `${fmtInt(reason)} of ${fmtInt(n)} models`),
+    kpiHtml('image', 'Multimodal input', `${pct(mm, n)}<small>%</small>`, `${fmtInt(mm)} accept image, PDF, audio or video`),
+    kpiHtml('database', 'Median input price', medianText, med === null ? 'No paid pricing in this slice' : `${fmtInt(paidInputs.length)} paid · ${fmtInt(freeCount)} free`),
+    kpiHtml('bolt', 'Listed this month', fmtInt(monthListed), `${monthLabel} · OpenRouter listings`),
+  ].join('') : [
+    kpiHtml('layers', 'Free-tier models in scope', fmtInt(n), `of ${fmtInt(total)} tracked · ${labs.size} labs`),
+    kpiHtml('unlock', 'Free offers', fmtInt(freeVarCount), `${fmtInt(freeCount)} base free models · ${fmtInt(freeVarCount)} free-tier variants`),
+    kpiHtml('spark', 'Reasoning-capable', `${pct(reason, n)}<small>%</small>`, `${fmtInt(reason)} of ${fmtInt(n)} models`),
+    kpiHtml('image', 'Multimodal input', `${pct(mm, n)}<small>%</small>`, `${fmtInt(mm)} accept image, PDF, audio or video`),
+    kpiHtml('database', 'Median input price', medianText, med === null ? 'Every model in scope is free' : `${fmtInt(paidInputs.length)} paid · ${fmtInt(freeCount)} free`),
+    kpiHtml('bolt', 'Listed this month', fmtInt(monthListed), `${monthLabel} · OpenRouter listings`),
   ].join('');
-  const scope = $('#chartsScopeNote');
-  if (scope) scope.textContent = filterCount() === 0 ? `Scoped to all ${fmtInt(total)} models` : `Filtered view · ${fmtInt(n)} of ${fmtInt(total)} models · ${labs.size} labs`;
+  const scopeNote = $('#chartsScopeNote');
+  if (scopeNote) scopeNote.textContent = filterCount() === 0 ? `Edition scope · ${fmtInt(n)} of ${fmtInt(total)} models · ${labs.size} labs` : `Filtered view · ${fmtInt(n)} of ${fmtInt(total)} models · ${labs.size} labs`;
 }
 
 // ---------------------------------------------------------------------------
@@ -846,15 +993,77 @@ function initChartsGrid() {
       <div class="chart-body" id="chart-${key}"></div>
       <p class="chart-note">${note}</p>
     </div>`;
-  grid.innerHTML =
-    card('scatter', 7, 'Price vs capability', 'What intelligence costs', 'sub-scatter', 'Paid models with an AA Intelligence Index · input price on a log scale', 'Each dot is one model. Y-axis: Artificial Analysis Intelligence Index. X-axis: USD per 1M input tokens via OpenRouter (log scale; free and variable-priced models are excluded). Hover, focus or click a dot; Table lists every value.') +
-    card('monthly', 5, 'Release cadence', 'Models listed per month', 'sub-monthly', 'Catalog additions over the last 12 months', 'Bars count models by the month they were added to the OpenRouter catalog; the current month is month-to-date. The peak month and current month are labelled; Table carries every value.') +
-    card('price', 6, 'Pricing', 'Median input price by lab', 'sub-price', 'Top 10 labs by paid-model count in view · USD per 1M tokens', 'Median input price among each lab\'s paid models in view (free and variable-priced models excluded). Labs shown are the ten with the most paid models; bars are ranked by median input price.') +
-    card('heat', 6, 'Capabilities', 'What each lab\'s models support', 'sub-heat', 'Share of each lab\'s models in view that support the capability', 'Top 10 labs by model count in view × 7 capabilities. Percentages are printed in every cell, so colour is never the only channel. Open Table for the same numbers as a grid.');
+  if (state.edition !== 'free') {
+    grid.innerHTML =
+      card('scatter', 7, 'Price vs capability', 'What intelligence costs', 'sub-scatter', 'Paid models with an AA Intelligence Index · input price on a log scale', 'Each dot is one model. Y-axis: Artificial Analysis Intelligence Index. X-axis: USD per 1M input tokens via OpenRouter (log scale; free and variable-priced models are excluded). Hover, focus or click a dot; Table lists every value.') +
+      card('monthly', 5, 'Release cadence', 'Models listed per month', 'sub-monthly', 'Catalog additions over the last 12 months', 'Bars count models by the month they were added to the OpenRouter catalog; the current month is month-to-date. The peak month and current month are labelled; Table carries every value.') +
+      card('price', 6, 'Pricing', 'Median input price by lab', 'sub-price', 'Top 10 labs by paid-model count in view · USD per 1M tokens', 'Median input price among each lab\'s paid models in view (free and variable-priced models excluded). Labs shown are the ten with the most paid models; bars are ranked by median input price.') +
+      card('heat', 6, 'Capabilities', 'What each lab\'s models support', 'sub-heat', 'Share of each lab\'s models in view that support the capability', 'Top 10 labs by model count in view × 7 capabilities. Percentages are printed in every cell, so colour is never the only channel. Open Table for the same numbers as a grid.');
+  } else {
+    grid.innerHTML =
+      card('freeCoverage', 7, 'Free tier', 'Free capability coverage', 'sub-freeCoverage', 'Free models and free-tier offers by lab + capability reach', 'Labs are ranked by how many free models or free-tier offers they carry. The lower block is the share of in-scope models that support each capability. Percentages are printed, so colour is never the only channel.') +
+      card('freeBreadth', 6, 'Free tier', 'Capability breadth', 'sub-freeBreadth', 'Capabilities counted per free model or free-tier offer', 'Each bar counts the capability flags a model or offer supports across input/output modalities, reasoning, tools, structured output, web search, caching and open weights. Click a row to open its dossier.') +
+      card('monthly', 5, 'Release cadence', 'Models listed per month', 'sub-monthly', 'Catalog additions over the last 12 months', 'Bars count models by the month they were added to the OpenRouter catalog; the current month is month-to-date. The peak month and current month are labelled; Table carries every value.') +
+      card('heat', 6, 'Capabilities', 'What each lab\'s models support', 'sub-heat', 'Share of each lab\'s models in view that support the capability', 'Top 10 labs by model count in view × 7 capabilities. Percentages are printed in every cell, so colour is never the only channel. Open Table for the same numbers as a grid.');
+  }
+}
+
+function renderFreeCoverage(el, slice) {
+  if (!el) return;
+  if (!slice.length) { el.innerHTML = '<div class="empty-note">No models in this edition match the filters.</div>'; return; }
+  const counts = new Map();
+  for (const m of slice) counts.set(m.company, (counts.get(m.company) || 0) + 1);
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
+  const max = Math.max(1, ...top.map(x => x[1]));
+  const capDefs = [
+    ['spark', 'Reasoning', m => m.caps.reasoning],
+    ['tools', 'Tools', m => m.caps.tools],
+    ['image', 'Vision input', m => m.caps.imageIn],
+    ['file', 'PDF input', m => m.caps.pdfIn],
+    ['audio', 'Audio in/out', m => m.caps.audioIn || m.caps.audioOut],
+    ['video', 'Video in/out', m => m.caps.videoIn || m.caps.videoOut],
+    ['unlock', 'Open weights', m => m.caps.openWeights],
+  ];
+  const caps = capDefs.map(([ic, label, fn]) => {
+    const c = slice.filter(fn).length;
+    return `<div class="mini-cap-row"><span class="mini-cap-ic">${ico(ic)}</span><span class="mini-cap-label">${esc(label)}</span><span class="mini-cap-track"><i style="width:${(c / slice.length * 100).toFixed(1)}%"></i></span><span class="mini-cap-val">${c}<small> · ${Math.round((c / slice.length) * 100)}%</small></span></div>`;
+  }).join('');
+  el.innerHTML = `<div class="mini-bars">${top.map(([name, count]) => `<div class="mini-bar-row"><span class="mini-bar-name">${esc(name)}</span><span class="mini-bar-track"><i style="width:${(count / max * 100).toFixed(1)}%"></i></span><span class="mini-bar-val">${count}</span></div>`).join('')}</div>
+    <div class="mini-section-label">Capability reach across ${fmtInt(slice.length)} in-scope models</div>${caps}`;
+}
+
+function renderFreeCoverageTable(el, slice) {
+  if (!el) return;
+  if (!slice.length) { el.innerHTML = '<div class="empty-note">No models in this edition match the filters.</div>'; return; }
+  const rows = new Map();
+  for (const m of slice) {
+    const r = rows.get(m.company) || { lab: m.company, n: 0, free: 0, variants: 0 };
+    r.n++;
+    if (m.pricing.free) r.free++;
+    r.variants += freeVariantCount(m);
+    rows.set(m.company, r);
+  }
+  const list = [...rows.values()].sort((a, b) => b.n - a.n || a.lab.localeCompare(b.lab));
+  el.innerHTML = `<div class="table-wrap"><table class="dtable"><thead><tr><th>Lab</th><th class="num">Models / offers</th><th class="num">Base free</th><th class="num">Free variants</th></tr></thead><tbody>${list.map(r => `<tr><td class="strong">${esc(r.lab)}</td><td class="num">${r.n}</td><td class="num">${r.free}</td><td class="num">${r.variants}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function renderFreeBreadth(el, slice) {
+  if (!el) return;
+  if (!slice.length) { el.innerHTML = '<div class="empty-note">No models in this edition match the filters.</div>'; return; }
+  const rows = slice.slice().sort((a, b) => capCount(b) - capCount(a) || newestTs(b) - newestTs(a)).slice(0, 14);
+  const max = Math.max(1, ...rows.map(capCount));
+  el.innerHTML = `<div class="mini-bars">${rows.map(m => `<button class="mini-bar-row" type="button" data-open-model="${escAttr(m.id)}" title="${escAttr(m.name)} — ${capCount(m)} capabilities"><span class="mini-bar-name">${esc(m.name)}</span><span class="mini-bar-track"><i style="width:${(capCount(m) / max * 100).toFixed(1)}%"></i></span><span class="mini-bar-val">${capCount(m)}</span></button>`).join('')}</div>`;
+}
+
+function renderFreeBreadthTable(el, slice) {
+  if (!el) return;
+  if (!slice.length) { el.innerHTML = '<div class="empty-note">No models in this edition match the filters.</div>'; return; }
+  const rows = slice.slice().sort((a, b) => capCount(b) - capCount(a) || newestTs(b) - newestTs(a));
+  el.innerHTML = `<div class="table-wrap"><table class="dtable"><thead><tr><th>Model</th><th>Lab</th><th class="num">Capabilities</th><th class="num">Free offers</th><th class="num">Context</th></tr></thead><tbody>${rows.map(m => `<tr><td><b>${esc(m.name)}</b><div class="cmp-muted">${esc(m.id)}</div></td><td>${esc(m.companyName)}</td><td class="num">${capCount(m)}</td><td class="num">${freeVariantCount(m)}</td><td class="num">${fmtCtx(m.context)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 function renderCharts(slice) {
-  if (!$('#chart-scatter')) return;
+  if (!$('#chart-scatter') && !$('#chart-freeCoverage')) return;
   const sel = new Set(state.selected);
   const scored = slice.filter(m => m.benchmarks && m.benchmarks.aa && typeof m.benchmarks.aa.intelligence === 'number' && m.pricing && typeof m.pricing.input === 'number' && m.pricing.input > 0);
   const paid = slice.filter(m => m.pricing && typeof m.pricing.input === 'number' && m.pricing.input > 0);
@@ -864,8 +1073,13 @@ function renderCharts(slice) {
   if (subPrice) subPrice.textContent = `Top 10 labs by paid-model count · ${fmtInt(paid.length)} paid models priced in this view`;
   const subMonthly = $('#sub-monthly');
   if (subMonthly) { const d = new Date(); subMonthly.textContent = `Catalog additions over the last 12 months · ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()} is month-to-date`; }
+  const subFreeCoverage = $('#sub-freeCoverage');
+  if (subFreeCoverage) subFreeCoverage.textContent = `${fmtInt(slice.length)} in-scope models · ${new Set(slice.map(m => m.company)).size} labs · ${fmtInt(slice.reduce((s, m) => s + freeVariantCount(m), 0))} free-tier offers`;
+  const subFreeBreadth = $('#sub-freeBreadth');
+  if (subFreeBreadth) subFreeBreadth.textContent = `${fmtInt(slice.length)} models ranked by capability count`;
 
-  for (const key of ['scatter', 'monthly', 'price', 'heat']) {
+  const keys = state.edition !== 'free' ? ['scatter', 'monthly', 'price', 'heat'] : ['freeCoverage', 'freeBreadth', 'monthly', 'heat'];
+  for (const key of keys) {
     const body = document.getElementById('chart-' + key);
     if (!body) continue;
     const mode = state.chartMode[key];
@@ -875,11 +1089,15 @@ function renderCharts(slice) {
       if (key === 'scatter') renderScatterTable(body, slice, { selected: sel });
       else if (key === 'monthly') renderMonthlyTable(body, slice);
       else if (key === 'price') renderPriceBarsTable(body, slice);
+      else if (key === 'freeCoverage') renderFreeCoverageTable(body, slice);
+      else if (key === 'freeBreadth') renderFreeBreadthTable(body, slice);
       else renderHeatmapTable(body, slice);
     } else {
       if (key === 'scatter') renderScatter(body, slice, { selected: sel, onOpen: openModel });
       else if (key === 'monthly') renderMonthly(body, slice);
       else if (key === 'price') renderPriceBars(body, slice);
+      else if (key === 'freeCoverage') renderFreeCoverage(body, slice);
+      else if (key === 'freeBreadth') renderFreeBreadth(body, slice);
       else renderHeatmap(body, slice);
     }
   }
@@ -934,6 +1152,71 @@ function renderLower(slice) {
           : `<div class="feed-item">${inner}</div>`;
       }).join('');
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Edition leaderboard + spotlight
+// ---------------------------------------------------------------------------
+function renderLeaderboards(slice) {
+  const lb = $('#leaderboardList');
+  const sp = $('#spotlightList');
+  if (!lb || !sp) return;
+  const isFree = state.edition === 'free';
+  const lbTitle = $('#lbTitle'), spotTitle = $('#spotTitle');
+  if (lbTitle) lbTitle.textContent = isFree ? 'Free tier leaders' : 'Top-rated leaders';
+  if (spotTitle) spotTitle.textContent = isFree ? 'Free standouts' : 'Benchmark spotlight';
+  const lbHint = $('#lbHint'), spotHint = $('#spotHint');
+  if (lbHint) lbHint.textContent = 'Click a row to open its dossier';
+  if (spotHint) spotHint.textContent = isFree ? 'Most capable, widest, newest' : 'Top Intelligence + best value';
+
+  if (!isFree) {
+    const rows = slice.slice().sort((a, b) => intelOf(b) - intelOf(a) || newestTs(b) - newestTs(a)).slice(0, 10);
+    lb.innerHTML = rows.map((m, i) => {
+      const v = valueScore(m);
+      return `<button class="lb-row" type="button" data-open-model="${escAttr(m.id)}">
+        <span class="lb-rank">${String(i + 1).padStart(2, '0')}</span>
+        <span class="lb-main"><span class="lb-name">${esc(m.name)}${isNewModel(m) ? '<span class="chip new">New</span>' : ''}</span><span class="lb-sub">${esc(m.companyName)} · ${fmtCtx(m.context)} context · ${freeVariantCount(m) ? freeVariantCount(m) + ' free offer' + (freeVariantCount(m) === 1 ? '' : 's') : 'no free tier'}</span></span>
+        <span class="lb-stat"><b>${intelOf(m)}</b><small>AA intel</small></span>
+        <span class="lb-stat"><b>${m.pricing.free ? 'Free' : fmtUsd(m.pricing.input)}</b><small>in /1M</small></span>
+        <span class="lb-stat"><b>${v !== null ? v.toFixed(1) : '—'}</b><small>intel per $1</small></span>
+      </button>`;
+    }).join('');
+    sp.innerHTML = rows.slice(0, 3).map((m, i) => {
+      const v = valueScore(m);
+      return `<button class="spot-card" type="button" data-open-model="${escAttr(m.id)}" style="--co:${escAttr(m.companyColor)}">
+        <span class="spot-rank">0${i + 1}</span>
+        <span class="spot-top"><span class="spot-intel">${intelOf(m)}</span><span class="spot-intel-label">AA Intelligence</span></span>
+        <span class="spot-name">${esc(m.name)}</span>
+        <span class="spot-sub">${esc(m.companyName)} · ${fmtUsd(m.pricing.input)} in / ${fmtUsd(m.pricing.output)} out per 1M</span>
+        <span class="spot-bar"><i style="width:${Math.max(2, (intelOf(m) / 62) * 100).toFixed(1)}%"></i></span>
+        <span class="spot-meta">${fmtCtx(m.context)} context · ${capCount(m)} capabilities · ${v !== null ? v.toFixed(1) + ' pts per $1' : 'no value score'}</span>
+      </button>`;
+    }).join('');
+  } else {
+    const rows = slice.slice().sort((a, b) => freeVariantCount(b) - freeVariantCount(a) || capCount(b) - capCount(a) || newestTs(b) - newestTs(a)).slice(0, 10);
+    lb.innerHTML = rows.map((m, i) => {
+      const fv = freeVariantCount(m);
+      return `<button class="lb-row" type="button" data-open-model="${escAttr(m.id)}">
+        <span class="lb-rank">${String(i + 1).padStart(2, '0')}</span>
+        <span class="lb-main"><span class="lb-name">${esc(m.name)}${isNewModel(m) ? '<span class="chip new">New</span>' : ''}</span><span class="lb-sub">${esc(m.companyName)} · ${m.pricing.free ? 'base price $0' : 'base price ' + fmtUsd(m.pricing.input) + ' in'} · ${fv ? fv + ' free offer' + (fv === 1 ? '' : 's') : 'no free tier'}</span></span>
+        <span class="lb-stat"><b>${fv || '—'}</b><small>free offers</small></span>
+        <span class="lb-stat"><b>${capCount(m)}</b><small>capabilities</small></span>
+        <span class="lb-stat"><b>${fmtCtx(m.context)}</b><small>context</small></span>
+      </button>`;
+    }).join('');
+    const picks = slice.slice().sort((a, b) => capCount(b) - capCount(a) || newestTs(b) - newestTs(a)).slice(0, 3);
+    sp.innerHTML = picks.map((m, i) => {
+      const fv = freeVariantCount(m);
+      return `<button class="spot-card" type="button" data-open-model="${escAttr(m.id)}" style="--co:${escAttr(m.companyColor)}">
+        <span class="spot-rank">0${i + 1}</span>
+        <span class="spot-top"><span class="spot-intel">${capCount(m)}</span><span class="spot-intel-label">capabilities</span></span>
+        <span class="spot-name">${esc(m.name)}</span>
+        <span class="spot-sub">${esc(m.companyName)} · ${m.pricing.free ? 'base price $0' : 'base price ' + fmtUsd(m.pricing.input) + ' in / ' + fmtUsd(m.pricing.output) + ' out'}</span>
+        <span class="spot-bar"><i style="width:${Math.max(2, (capCount(m) / 12) * 100).toFixed(1)}%"></i></span>
+        <span class="spot-meta">${fmtCtx(m.context)} context · ${fv} free offer${fv === 1 ? '' : 's'} · ${(m.platforms || []).length} platform${(m.platforms || []).length === 1 ? '' : 's'}</span>
+      </button>`;
+    }).join('');
   }
 }
 
@@ -1042,6 +1325,8 @@ function loadMoreHtml(shown, total, pageSize, label) {
 }
 
 function renderModels(slice) {
+  const titleEl = $('#modelsTitle');
+  if (titleEl) titleEl.textContent = state.edition === 'all' ? 'All models' : (state.edition === 'best' ? 'Top-rated models' : 'Free-tier models');
   const countEl = $('#modelsCount');
   const labs = new Set(slice.map(m => m.company)).size;
   if (countEl) countEl.textContent = `${fmtInt(slice.length)} of ${fmtInt(state.models.length)} models · ${labs} lab${labs === 1 ? '' : 's'}${state.selected.length ? ` · ${state.selected.length} selected for compare` : ''}${filterCount() ? ' · filters active' : ''}`;
@@ -1159,7 +1444,8 @@ function quickPicks(exclude = []) {
   const ex = new Set(exclude);
   const usedLabs = new Set(exclude.map(id => byId(id) && byId(id).company).filter(Boolean));
   const picked = [];
-  const sorted = [...state.models].sort((a, b) => newestTs(b) - newestTs(a) || b.createdEpoch - a.createdEpoch);
+  const pool = editionScope().length ? editionScope() : state.models;
+  const sorted = [...pool].sort((a, b) => newestTs(b) - newestTs(a) || b.createdEpoch - a.createdEpoch);
   for (const m of sorted) {
     if (m.kind === 'router' || ex.has(m.id) || usedLabs.has(m.company)) continue;
     if (!(m.benchmarks && m.benchmarks.aa && typeof m.benchmarks.aa.intelligence === 'number')) continue;
@@ -1730,6 +2016,7 @@ function renderMarketIntel(slice) {
   const n = slice.length;
   const scope = $('#marketScopeNote');
   if (scope) scope.textContent = `Computed live from ${fmtInt(n)} model${n === 1 ? '' : 's'} in view · sorted best-first · click any pick to open its dossier`;
+  if (state.edition === 'free') { host.innerHTML = freeMarketIntel(slice); return; }
   const intelOf = m => (m.benchmarks && m.benchmarks.aa && typeof m.benchmarks.aa.intelligence === 'number') ? m.benchmarks.aa.intelligence : null;
 
   // 1. Intelligence per dollar
@@ -1793,6 +2080,33 @@ function renderMarketIntel(slice) {
       'Models advertising a reasoning mode with published paid pricing, ranked by blended price per 1M tokens.'),
     intelCard('star', 'Design Arena leaders', 'Design Arena Elo captures real-world UI, app and agent build quality — not just exam scores.', daPicks,
       'Highest Elo across the model\'s Design Arena categories, as republished in the OpenRouter catalog.'),
+  ].join('');
+}
+
+function freeMarketIntel(slice) {
+  const n = slice.length;
+  const scope = $('#marketScopeNote');
+  if (scope) scope.textContent = `Free-tier edition · ${fmtInt(n)} model${n === 1 ? '' : 's'} in scope · click any pick to open its dossier`;
+  const byCaps = slice.slice().sort((a, b) => capCount(b) - capCount(a) || newestTs(b) - newestTs(a));
+  const byCtx = slice.slice().sort((a, b) => (b.context || 0) - (a.context || 0) || newestTs(b) - newestTs(a));
+  const byOffers = slice.slice().sort((a, b) => freeVariantCount(b) - freeVariantCount(a) || capCount(b) - capCount(a));
+  const byPlatforms = slice.slice().sort((a, b) => (b.platforms ? b.platforms.length : 0) - (a.platforms ? a.platforms.length : 0) || newestTs(b) - newestTs(a));
+  const byNew = slice.slice().sort((a, b) => newestTs(b) - newestTs(a));
+  const mixed = slice.filter(m => !m.pricing.free && freeVariantCount(m) > 0).sort((a, b) => freeVariantCount(b) - freeVariantCount(a) || newestTs(b) - newestTs(a));
+  const pick = (list, stat, unit, subFn) => list.slice(0, 3).map(m => ({ m, stat: stat(m), unit: unit(m), sub: subFn(m) }));
+  return [
+    intelCard('spark', 'Most capable free models', 'Capability breadth across modalities, reasoning, tooling and open weights.',
+      pick(byCaps, m => String(capCount(m)), () => 'capabilities', m => `${m.companyName} · ${freeVariantCount(m)} free offer(s) · ${fmtCtx(m.context)} context`)),
+    intelCard('layers', 'Largest free-context models', 'Long-context workloads on zero-cost entry points.',
+      pick(byCtx, m => fmtCtx(m.context), () => 'context', m => `${m.companyName} · ${m.pricing.free ? 'base price $0' : 'base price ' + fmtUsd(m.pricing.input) + ' in'} · ${capCount(m)} capabilities`)),
+    intelCard('unlock', 'Most free-tier offers', 'How many zero-cost variants a maker exposes — standard, batch, TEE or free tier.',
+      pick(byOffers, m => String(freeVariantCount(m)), () => 'free offers', m => `${m.companyName} · ${m.pricing.free ? 'base price $0' : 'base price ' + fmtUsd(m.pricing.input) + ' in'} · ${capCount(m)} capabilities`)),
+    intelCard('server', 'Widest free availability', 'The more gateways carry a free model, the easier it is to switch or fail over.',
+      pick(byPlatforms, m => String(m.platforms ? m.platforms.length : 0), () => 'platforms', m => `${m.companyName} · ${freeVariantCount(m)} free offer(s) · ${fmtCtx(m.context)} context`)),
+    intelCard('bolt', 'Newest free arrivals', 'Fresh zero-cost releases and free-tier additions from the last sync.',
+      pick(byNew, m => (isNewModel(m) ? 'New' : fmtShortDate(m.releaseDate)), () => 'release', m => `${m.companyName} · ${freeVariantCount(m)} free offer(s) · ${fmtUsd(m.pricing.input)} in / ${fmtUsd(m.pricing.output)} out`)),
+    intelCard('spark', 'Free base with paid upgrades', 'Models that are free at base but expose paid tiers — useful when free limits are hit.',
+      pick(mixed, m => String(m.variants.length), () => 'pricing variants', m => `${m.companyName} · ${freeVariantCount(m)} free · ${m.variants.length - freeVariantCount(m)} paid offer(s) · ${fmtUsd(m.pricing.input)} in base`)),
   ].join('');
 }
 
@@ -1957,7 +2271,14 @@ function renderSourcesView() {
   ];
   const buyerHtml = `<div class="buyer-grid">${buyer.map(([ic, t, d]) => `<div class="buyer-item"><b>${ico(ic)} ${esc(t)}</b><span>${esc(d)}</span></div>`).join('')}</div>`;
 
+  const editionIntro = state.edition === 'all'
+    ? `<div class="doc-panel v2-edition-card"><h3>${ico('layers')} All-models edition · ${fmtInt(editionScope().length)} models</h3><p>Default full-catalogue view: every tracked model, with no edition filter. Use the header switch to focus on BEST (models with a published AA Intelligence Index) or FREE (zero-cost / free-tier models).</p></div>`
+    : state.edition === 'best'
+    ? `<div class="doc-panel v2-edition-card"><h3>${ico('star')} Best-models edition · ${fmtInt(editionScope().length)} scored models</h3><p>This edition scopes the dashboard to models with a published Artificial Analysis Intelligence Index, ranked by measured capability. It is built for comparison and selection: use the leaderboard, spotlight and scatter to shortlist, then open a dossier for benchmarks, pricing variants and platform coverage.</p></div>`
+    : `<div class="doc-panel v2-edition-card"><h3>${ico('unlock')} Free-tier edition · ${fmtInt(editionScope().length)} free models / offers</h3><p>This edition scopes the dashboard to zero-cost base models and any model exposing a free-tier variant. It highlights capability breadth, free-tier offer counts, context and platform availability — with no key and no usage fees.</p></div>`;
+
   host.innerHTML = `
+    ${editionIntro}
     <div class="doc-panel">
       <h3>${ico('activity')} Live pipeline status</h3>
       ${liveLine}
@@ -2014,6 +2335,9 @@ function renderSourcesView() {
 // ---------------------------------------------------------------------------
 function bindGlobalEvents() {
   document.addEventListener('click', e => {
+    if (e.target.closest('#edAll')) { setEdition('all'); return; }
+    if (e.target.closest('#edFree')) { setEdition('free'); return; }
+    if (e.target.closest('#edBest')) { setEdition('best'); return; }
     const nav = e.target.closest('[data-nav]');
     if (nav) { e.preventDefault(); setView(nav.dataset.nav); return; }
     if (e.target.closest('#refreshBtn')) { manualRefresh(); return; }
@@ -2138,8 +2462,11 @@ function bindGlobalEvents() {
 }
 
 function init() {
+  state.edition = loadEdition();
+  updateEditionUI();
   buildRail();
   initChartsGrid();
+  applyEditionDefaults();
   state.selected = loadSelection();
   const v = parseHash();
   state.view = v;

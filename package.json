@@ -3,7 +3,7 @@
   "version": "4.0.0",
   "private": true,
   "type": "module",
-  "description": "Model Radar base dashboard - static GitHub Pages build plus hardened Node server (no AI assistant, no API keys)",
+  "description": "Model Radar - live AI model intelligence dashboard with ALL/FREE/BEST editions, static GitHub Pages build (frame guard + security-header service worker) and hardened Node server",
   "engines": {
     "node": ">=20"
   },

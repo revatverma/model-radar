@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Model Radar — Live AI Model Intelligence</title>
-<meta name="description" content="Live dashboard of every AI model: pricing, context, modalities (image, PDF, audio, video, reasoning), benchmarks, model makers and the platforms that serve them. Compare side by side.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="description" content="Live AI model intelligence dashboard with FREE and BEST editions: pricing, context, image/PDF/audio/video support, reasoning, benchmarks, platforms and side-by-side comparison.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Model Radar — Live AI Model Intelligence">
-<meta property="og:description" content="Every AI model in one live radar: pricing, context, image/PDF/audio/video support, reasoning, benchmarks, model makers, access platforms and side-by-side comparison.">
+<meta property="og:description" content="Every AI model in one live radar, with FREE and BEST editions, pricing, capabilities, benchmarks, platforms and comparison.">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="Model Radar — Live AI Model Intelligence">
 <meta name="twitter:description" content="Every AI model in one live radar: pricing, capabilities, benchmarks, platforms and side-by-side comparison.">
@@ -91,7 +91,7 @@
       </svg>
       <span class="brand-text">
         <span class="brand-name">MODEL RADAR</span>
-        <span class="brand-sub">AI intelligence deck</span>
+        <span class="brand-sub">AI intelligence deck · free &amp; best editions</span>
       </span>
     </a>
 
@@ -104,6 +104,12 @@
     </nav>
 
     <div class="header-right">
+      <div class="edition-switch" role="group" aria-label="Dashboard edition">
+        <span class="ed-label">Edition</span>
+        <button type="button" id="edAll" class="ed-btn on" aria-pressed="true">ALL</button>
+        <button type="button" id="edFree" class="ed-btn" aria-pressed="false">FREE</button>
+        <button type="button" id="edBest" class="ed-btn" aria-pressed="false">BEST</button>
+      </div>
       <div class="live-pill" id="livePill" title="Live connection to the local radar server">
         <span class="live-dot"></span><span id="liveLabel">LIVE</span><span class="live-sep">·</span><span id="syncLabel">syncing…</span>
       </div>
@@ -120,15 +126,16 @@
     <div class="hero">
       <div class="hero-copy">
         <div class="eyebrow">Live AI model intelligence</div>
+        <div class="edition-badge" id="heroEdition">ALL MODELS · FULL CATALOG</div>
         <h1>Every frontier model.<br><span class="grad">One live radar.</span></h1>
-        <p class="lede">Track pricing, context, benchmarks and exactly what each model supports — text, image, PDF, audio, video, reasoning and tools — across every model maker and the platforms that serve them, including OpenRouter, Kilo Gateway and Vercel AI Gateway.</p>
+        <p class="lede" id="heroLede">Track pricing, context, benchmarks and exactly what each model supports — text, image, PDF, audio, video, reasoning and tools — across every model maker and the platforms that serve them, including OpenRouter, Kilo Gateway and Vercel AI Gateway.</p>
         <div class="hero-cta">
           <button class="btn btn-primary" type="button" data-nav="models">Explore all models <svg class="ico"><use href="#i-arrow-right"/></svg></button>
           <button class="btn btn-ghost" type="button" data-nav="compare"><svg class="ico"><use href="#i-columns"/></svg> Compare models</button>
         </div>
         <div class="hero-trust">
           <span><b id="heroSourceCount">2</b> live sources</span>
-          <span>Rebuilds every <b id="heroRefreshMin">5</b> min</span>
+          <span>Refreshes every <b id="heroRefreshMin">5</b> min</span>
           <span>No API key needed</span>
         </div>
       </div>
@@ -138,7 +145,7 @@
         <div class="console-main">
           <div>
             <div class="hero-figure" id="heroModels">—</div>
-            <div class="hero-figure-label">models tracked live
+            <div class="hero-figure-label" id="heroFigureLabel">models tracked live
               <span class="hero-delta" id="heroDelta" hidden></span>
             </div>
           </div>
@@ -161,10 +168,10 @@
           </svg>
         </div>
         <div class="console-stats">
-          <div class="stat-cell"><div class="k">Model makers</div><div class="v" id="heroLabs">—</div></div>
-          <div class="stat-cell"><div class="k">Platforms &amp; routers</div><div class="v" id="heroPlatforms">—</div></div>
-          <div class="stat-cell"><div class="k">New in last 21 days</div><div class="v" id="heroNew">—</div></div>
-          <div class="stat-cell"><div class="k">Pricing variants</div><div class="v" id="heroVariants">—</div></div>
+          <div class="stat-cell"><div class="k" id="heroStat1">Model makers</div><div class="v" id="heroStat1v">—</div></div>
+          <div class="stat-cell"><div class="k" id="heroStat2">Platforms &amp; routers</div><div class="v" id="heroStat2v">—</div></div>
+          <div class="stat-cell"><div class="k" id="heroStat3">New in last 21 days</div><div class="v" id="heroStat3v">—</div></div>
+          <div class="stat-cell"><div class="k" id="heroStat4">Pricing variants</div><div class="v" id="heroStat4v">—</div></div>
         </div>
         <div class="console-foot">
           <span id="heroFetched">Awaiting first sync…</span>
@@ -181,6 +188,29 @@
     <div id="railHost-overview"></div>
 
     <div class="kpi-grid" id="overviewKpis" aria-label="Key metrics for the current filter"></div>
+
+    <div class="lb-grid">
+      <div class="panel lb-panel">
+        <div class="panel-head">
+          <div>
+            <div class="sec-kicker">Edition leaderboard</div>
+            <h3 class="panel-title" id="lbTitle">Free tier leaders</h3>
+          </div>
+          <span class="panel-hint" id="lbHint">Click a row to open its dossier</span>
+        </div>
+        <div id="leaderboardList"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="sec-kicker">Spotlight</div>
+            <h3 class="panel-title" id="spotTitle">Standout models</h3>
+          </div>
+          <span class="panel-hint" id="spotHint">Top picks in this edition</span>
+        </div>
+        <div id="spotlightList"></div>
+      </div>
+    </div>
 
     <div class="sec-head">
       <div>
@@ -231,7 +261,7 @@
     <div class="view-head">
       <div>
         <div class="sec-kicker">Directory</div>
-        <h2>All models</h2>
+        <h2><span id="modelsTitle">All models</span></h2>
         <p id="modelsCount">Loading catalog…</p>
       </div>
       <div class="view-tools">
@@ -244,6 +274,8 @@
             <option value="price-desc">Highest input price</option>
             <option value="context-desc">Largest context</option>
             <option value="name-asc">Name A–Z</option>
+            <option value="free-value">Free value · free offers first</option>
+            <option value="best-value">Best value · intelligence per $1</option>
           </select>
         </label>
         <div class="seg seg-lg" role="group" aria-label="Layout">
@@ -323,7 +355,7 @@
   <div class="footer-inner">
     <div class="footer-brand">
       <span class="brand-name">MODEL RADAR</span>
-      <span>Live AI model intelligence, running locally.</span>
+      <span>Live AI model intelligence — free &amp; best editions.</span>
     </div>
     <div class="footer-meta" id="footerMeta">
       Data: <a href="https://openrouter.ai/models" target="_blank" rel="noopener noreferrer">OpenRouter</a> &amp; <a href="https://models.dev" target="_blank" rel="noopener noreferrer">models.dev</a> public catalogs · Benchmarks: <a href="https://artificialanalysis.ai" target="_blank" rel="noopener noreferrer">Artificial Analysis</a> &amp; <a href="https://www.designarena.ai" target="_blank" rel="noopener noreferrer">Design Arena</a> as published in the OpenRouter catalog · Prices in USD per 1M tokens unless noted, indicative and subject to change · <button class="link-btn" type="button" data-nav="sources" style="font-size:inherit;vertical-align:baseline">All sources &amp; method</button>

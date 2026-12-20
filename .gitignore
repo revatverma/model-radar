@@ -4,5 +4,8 @@ data/
 dist/
 .env
 .env.*
+!.env.example
+openrouter.key
+*.key
 *.bak
 *.log

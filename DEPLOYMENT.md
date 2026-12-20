@@ -2,11 +2,23 @@
 
 Model Radar is now **deployable as a static website**: the browser loads plain HTML/CSS/JS plus one JSON snapshot (`data/snapshot.json`). There is no server, database, login or API key in the public build, so the cheapest and safest way to host it is a free static host with a scheduled build that refreshes the snapshot.
 
-## Live deployment (20 December 2026)
+## Model Radar v4 — what changed in this folder
+
+Model Radar v4 merges the live base (the folder that serves https://radar.revai.dev/) with the FREE/BEST editions from v2 and the hardened server + security tests from v3-deploy. The static deployment pipeline below is unchanged, with three differences:
+
+- The header has an **ALL / FREE / BEST edition switch** (client-side only; works the same in static mode). ALL is the default (full 340-model catalogue, same scope as the live base); BEST shows benchmarked models (40 at launch); FREE shows zero-cost / free-tier models (13 at launch).
+- There is **no AI assistant** in v4: the v3 assistant panel, `/api/ai` endpoint and API-key handling were deliberately removed, so v4 needs no API keys and makes no third-party calls from the browser.
+- The scheduled workflow cron is `7,37 * * * *` (offset from the top of the hour) to reduce GitHub cron delays.
+
+### Next scheduled rebuild check
+
+GitHub Actions `schedule` runs had not fired in the first hours after the base launch while the cron was `*/30 * * * *`. v4 ships with the offset cron from the start. After pushing v4 to a repository, open the Actions tab and confirm the first `schedule` run appears; if it does not, use an external cron calling `workflow_dispatch` or Cloudflare Pages with a Deploy Hook (see sections below).
+
+## Live deployment of the base (20 December 2026)
 
 | Item | Value |
 |---|---|
-| Public URL | **https://radar.revai.dev/** (custom domain, HTTPS enforced, certificate approved) |
+| Public URL | **https://radar.revai.dev/** — currently served by the base folder (`ai-models-radar`). v4 is not deployed yet; it ships the same workflow, CNAME and custom-domain setup. |
 | Repository | https://github.com/revatverma/model-radar (public, branch `main`) |
 | DNS | Cloudflare DNS: `CNAME radar -> revatverma.github.io`, **DNS only (grey cloud)** — keep it unproxied for GitHub Pages certificate issuance/renewal |
 | Old URL | https://revatverma.github.io/model-radar/ redirects (301) to the custom domain |
