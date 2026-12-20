@@ -126,7 +126,7 @@ try { snap = JSON.parse(read({ path: path.join(DIST, 'data', 'snapshot.json') })
 check('data/snapshot.json parses and contains a catalogue', Boolean(snap && Array.isArray(snap.models) && snap.models.length > 100 && snap.meta && snap.meta.static === true), snap ? `${snap.models.length} models · ${snap.meta.counts.platforms} platforms · static=${snap.meta.static}` : 'missing/invalid');
 
 // 10. Required files present
-const requiredFiles = ['index.html', 'styles.css', 'app.js', 'charts.js', 'favicon.svg', 'config.js', 'data/snapshot.json', '_headers', 'robots.txt', '404.html', '.nojekyll'];
+const requiredFiles = ['index.html', 'styles.css', 'app.js', 'charts.js', 'favicon.svg', 'config.js', 'frame-guard.js', 'sw.js', 'data/snapshot.json', '_headers', 'robots.txt', '404.html', '.nojekyll'];
 const missingFiles = requiredFiles.filter(f => !fs.existsSync(path.join(DIST, f)));
 check('All required static files present', missingFiles.length === 0, missingFiles.length ? 'missing: ' + missingFiles.join(', ') : `${files.length} files · ${(files.reduce((s, f) => s + f.size, 0) / 1024).toFixed(0)} KB`);
 

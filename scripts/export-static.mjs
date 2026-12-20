@@ -21,7 +21,7 @@ const PUBLIC_DIR = path.join(ROOT, 'public');
 const OPENROUTER_URL = process.env.OPENROUTER_URL || 'https://openrouter.ai/api/v1/models';
 const MODELSDEV_URL = process.env.MODELSDEV_URL || 'https://models.dev/api.json';
 const BUILD_INTERVAL_MINUTES = Math.max(5, Number(process.env.BUILD_INTERVAL_MINUTES || 30));
-const COPY_FILES = ['index.html', 'styles.css', 'app.js', 'charts.js', 'favicon.svg', 'CNAME'];
+const COPY_FILES = ['index.html', 'styles.css', 'app.js', 'charts.js', 'favicon.svg', 'CNAME', 'frame-guard.js', 'sw.js'];
 
 function arg(name) {
   const i = process.argv.indexOf('--' + name);

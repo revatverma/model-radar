@@ -1,10 +1,10 @@
-// AI Model Radar — live AI model intelligence dashboard.
-// Local server (127.0.0.1) using Node built-ins only. No API keys required: reads public catalogs.
-// Sources : OpenRouter /api/v1/models (pricing, modalities, params, benchmarks)
-//           models.dev /api.json       (release dates, knowledge cutoffs, reasoning options)
-// Start   : node ai-models-radar/server.mjs   (or start-model-radar.cmd)  -> http://127.0.0.1:8792/
-// Env     : MODEL_RADAR_PORT (8792), REFRESH_MINUTES (5), MODEL_RADAR_NO_OPEN=1
-
+// Model Radar v4 — live AI model intelligence dashboard (no AI assistant; no API keys required).
+// Node built-ins only, no runtime dependencies. Public catalogs: OpenRouter /api/v1/models and models.dev /api.json.
+// Local  : node server.mjs   (defaults: http://127.0.0.1:8792/)
+// Deploy : set PORT/HOST=0.0.0.0, NODE_ENV=production and ALLOWED_HOSTS as host env/secrets.
+// Env    : PORT / MODEL_RADAR_PORT (8792), HOST (127.0.0.1), NODE_ENV, ALLOWED_HOSTS, TRUST_PROXY,
+//          REFRESH_MINUTES, REFRESH_COOLDOWN_MS, REFRESH_RATE_MAX, MODEL_RADAR_NO_OPEN=1
+// Also exports the catalogue normaliser for scripts/export-static.mjs (static GitHub Pages build).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -217,7 +217,7 @@ const PROV_TO_PREFIX = {
   ai21: 'ai21', 'arcee-ai': 'arcee-ai', inflection: 'inflection', 'essential-ai': 'essential-ai',
 };
 
-export function buildMdIndex(md) {
+function buildMdIndex(md) {
   const canon = new Map();
   const byId = new Map();
   const byName = new Map();
@@ -356,7 +356,7 @@ function reasoningFrom(raw, md) {
   return { supported: true, mandatory, efforts, defaultEffort, canDisable: !mandatory };
 }
 
-export function buildCatalog(orModels, mdIndex) {
+function buildCatalog(orModels, mdIndex) {
   const groups = new Map();
   const skipped = { routers: 0, other: 0 };
 
@@ -525,7 +525,7 @@ function platformCategory(pid, prov) {
   return 'router';
 }
 
-export function buildPlatforms(providers, models) {
+function buildPlatforms(providers, models) {
   const baseSet = new Set(models.map(m => m.id));
   const modelPlatforms = new Map();
   const platforms = [];
@@ -584,7 +584,7 @@ function pricePhrase(m) {
   return fmtUsd(p.input) + ' in / ' + fmtUsd(p.output) + ' out per 1M';
 }
 
-export function seedChanges(models) {
+function seedChanges(models) {
   const newest = models.slice().sort((a, b) => b.createdEpoch - a.createdEpoch).slice(0, 10);
   return newest.map(m => ({
     type: 'new', seeded: true, at: m.listedAt, modelId: m.id, name: m.name, companyName: m.companyName,
@@ -592,7 +592,7 @@ export function seedChanges(models) {
   }));
 }
 
-export function diffCatalogs(prevModels, nextModels, nowIso) {
+function diffCatalogs(prevModels, nextModels, nowIso) {
   const changes = [];
   const prev = new Map(prevModels.map(m => [m.id, m]));
   const next = new Map(nextModels.map(m => [m.id, m]));
@@ -763,7 +763,7 @@ async function doRefresh(reason) {
   return snapshot;
 }
 
-export function diffPlatforms(prev, next, nowIso) {
+function diffPlatforms(prev, next, nowIso) {
   if (!prev || !prev.length) return [];
   const have = new Set(prev.map(p => p.id));
   const out = [];
@@ -825,17 +825,84 @@ const STATIC = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'application/javascript; charset=utf-8'],
+  '/frame-guard.js': ['frame-guard.js', 'application/javascript; charset=utf-8'],
+  '/sw.js': ['sw.js', 'application/javascript; charset=utf-8'],
   '/charts.js': ['charts.js', 'application/javascript; charset=utf-8'],
   '/config.js': ['config.js', 'application/javascript; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
 };
 
-function sendJson(res, status, obj) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+// ---------------------------------------------------------------------------
+// Hardening: security headers, rate limiting, input validation
+// ---------------------------------------------------------------------------
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'";
+
+function securityHeaders() {
+  const h = {
+    'Content-Security-Policy': CSP,
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY',
+    'Permissions-Policy': 'geolocation=(), microphone=(), camera=(), payment=(), usb=()',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'X-Permitted-Cross-Domain-Policies': 'none',
+  };
+  if (process.env.NODE_ENV === 'production') h['Strict-Transport-Security'] = 'max-age=63072000; includeSubDomains';
+  return h;
+}
+
+const TRUST_PROXY = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
+const RATE_LIMITS = {
+  refresh: { windowMs: 60 * 60 * 1000, max: Math.max(1, Number(process.env.REFRESH_RATE_MAX || 5)) },
+};
+const REFRESH_COOLDOWN_MS = Math.max(10000, Number(process.env.REFRESH_COOLDOWN_MS || 60000));
+const rateBuckets = new Map();
+let lastRefreshStart = 0;
+
+function clientIp(req) {
+  if (TRUST_PROXY) {
+    const cf = String(req.headers['cf-connecting-ip'] || '').trim();
+    if (cf) return cf;
+    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (xff) return xff;
+  }
+  return req.socket.remoteAddress || 'unknown';
+}
+
+function rateLimit(scope, ip) {
+  const cfg = RATE_LIMITS[scope];
+  const key = scope + '|' + ip;
+  const now = Date.now();
+  let b = rateBuckets.get(key);
+  if (!b || now >= b.reset) {
+    b = { count: 0, reset: now + cfg.windowMs };
+    rateBuckets.set(key, b);
+  }
+  b.count += 1;
+  if (rateBuckets.size > 5000) {
+    for (const [k, v] of rateBuckets) if (now >= v.reset) rateBuckets.delete(k);
+  }
+  if (b.count > cfg.max) return { ok: false, retry: Math.max(1, Math.ceil((b.reset - now) / 1000)) };
+  return { ok: true, retry: 0 };
+}
+
+function rateLimitResponse(res, retry) {
+  return sendJson(res, 429, { error: 'Too many requests. Try again shortly.' }, { 'Retry-After': String(retry) });
+}
+
+function sendJson(res, status, obj, extra = {}) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...securityHeaders(),
+    ...extra,
+  });
   res.end(JSON.stringify(obj));
 }
 
-let PORT = Number(process.env.MODEL_RADAR_PORT || 8792);
+let PORT = Number(process.env.PORT || process.env.MODEL_RADAR_PORT || 8792);
+const HOST = process.env.HOST || '127.0.0.1';
 
 async function pickFreePort(preferred) {
   const net = await import('node:net');
@@ -858,17 +925,34 @@ function metaForClient() {
   return m;
 }
 
+// Browsers send Origin on cross-site POSTs. Reject cross-origin refresh triggers (CSRF protection).
+function isSameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true; // non-browser clients (curl, smoke tests) carry no Origin
+  try {
+    const o = new URL(origin);
+    return o.host.toLowerCase() === String(req.headers.host || '').toLowerCase();
+  } catch { return false; }
+}
+
 const server = http.createServer(async (req, res) => {
-  const host = String(req.headers.host || '');
-  const allowedHosts = ['127.0.0.1:' + PORT, 'localhost:' + PORT, '[::1]:' + PORT];
-  if (!allowedHosts.includes(host)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('Forbidden host'); }
+  const host = String(req.headers.host || '').toLowerCase();
+  const allowedHosts = (process.env.ALLOWED_HOSTS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  const localHosts = ['127.0.0.1:' + PORT, 'localhost:' + PORT, '[::1]:' + PORT].map(s => s.toLowerCase());
+  const loopbackBind = ['127.0.0.1', 'localhost', '::1'].includes(String(HOST).toLowerCase());
+  // ALLOWED_HOSTS wins when set; otherwise a loopback-bound server only answers to localhost names (DNS-rebinding guard).
+  const hostOk = allowedHosts.length ? (allowedHosts.includes(host) || localHosts.includes(host)) : (!loopbackBind || localHosts.includes(host));
+  if (!hostOk) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', ...securityHeaders() });
+    return res.end('Forbidden host');
+  }
   const url = new URL(req.url, 'http://127.0.0.1:' + PORT);
   const pathname = url.pathname;
 
   if (req.method === 'GET' && STATIC[pathname]) {
     try {
       const buf = fs.readFileSync(path.join(PUBLIC_DIR, STATIC[pathname][0]));
-      res.writeHead(200, { 'Content-Type': STATIC[pathname][1], 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+      res.writeHead(200, { 'Content-Type': STATIC[pathname][1], 'Cache-Control': 'no-store', ...securityHeaders() });
       return res.end(buf);
     } catch {
       res.writeHead(404, { 'Content-Type': 'text/plain' });
@@ -886,11 +970,16 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, metaForClient());
   }
   if (req.method === 'GET' && pathname === '/api/events') {
+    if (sseClients.size >= 500) {
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', ...securityHeaders() });
+      return res.end('Too many connections');
+    }
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-store',
       'Connection': 'keep-alive',
       'X-Accel-Buffering': 'no',
+      ...securityHeaders(),
     });
     res.write('retry: 3000\n\n');
     res.write('event: hello\ndata: ' + JSON.stringify({ versionId: snapshot.meta.versionId, refreshing: snapshot.meta.refreshing }) + '\n\n');
@@ -900,15 +989,25 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === 'POST' && pathname === '/api/refresh') {
+    if (!isSameOrigin(req)) return sendJson(res, 403, { error: 'Cross-origin request rejected' });
+    const rl = rateLimit('refresh', clientIp(req));
+    if (!rl.ok) return rateLimitResponse(res, rl.retry);
+    if (Date.now() - lastRefreshStart < REFRESH_COOLDOWN_MS) {
+      return rateLimitResponse(res, Math.max(1, Math.ceil((REFRESH_COOLDOWN_MS - (Date.now() - lastRefreshStart)) / 1000)));
+    }
+    if (!refreshing) lastRefreshStart = Date.now();
     if (!refreshing) refreshNow('manual');
     return sendJson(res, 202, { ok: true, refreshing: true });
   }
   if (req.method === 'GET' && pathname === '/api/health') {
     return sendJson(res, 200, { ok: true, models: snapshot.models.length, fetchedAt: snapshot.meta.fetchedAt, versionId: snapshot.meta.versionId });
   }
-  res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-  res.end(JSON.stringify({ error: 'Not found' }));
+  sendJson(res, 404, { error: 'Not found' });
 });
+
+server.requestTimeout = 15000;
+server.headersTimeout = 10000;
+server.keepAliveTimeout = 65000;
 
 async function main() {
   PORT = await pickFreePort(PORT);
@@ -917,13 +1016,13 @@ async function main() {
   if (hadCache) {
     console.log('Loaded cached snapshot: ' + snapshot.models.length + ' models from ' + snapshot.meta.fetchedAt);
     // Listen immediately, then refresh in the background.
-    server.listen(PORT, '127.0.0.1', () => announce());
+    server.listen(PORT, HOST, () => announce());
     refreshNow('startup');
   } else {
     console.log('Fetching live model catalogs (OpenRouter + models.dev)…');
     await refreshNow('initial');
     if (!snapshot.models.length) console.warn('WARNING: initial fetch failed — the UI will show an error until a refresh succeeds. ' + (snapshot.meta.lastError || ''));
-    server.listen(PORT, '127.0.0.1', () => announce());
+    server.listen(PORT, HOST, () => announce());
   }
   timer = setInterval(() => {
     const due = !snapshot.meta.nextRefreshAt || Date.now() >= snapshot.meta.nextRefreshAt;
@@ -934,10 +1033,11 @@ async function main() {
 
 function announce() {
   const url = 'http://127.0.0.1:' + PORT + '/';
-  console.log('AI Model Radar is live at ' + url);
+  console.log('Model Radar v4 is live at ' + url);
   console.log('  Catalog : ' + snapshot.models.length + ' models from ' + snapshot.labs.length + ' labs');
   console.log('  Refresh : every ' + REFRESH_MINUTES + ' min (auto) · manual via UI or POST /api/refresh');
   console.log('  Sources : OpenRouter /api/v1/models + models.dev /api.json');
+  if (process.env.NODE_ENV === 'production' && !(process.env.ALLOWED_HOSTS || '').trim()) console.warn('[warn] ALLOWED_HOSTS not set; Host header check is disabled (recommended for production).');
   if (!NO_OPEN) {
     try {
       if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
@@ -950,7 +1050,7 @@ function announce() {
 process.on('SIGINT', () => { try { server.close(); } catch {} process.exit(0); });
 process.on('SIGTERM', () => { try { server.close(); } catch {} process.exit(0); });
 
-// Run the HTTP server only when executed directly; importing this file (e.g. scripts/export-static.mjs)
-// exposes the catalogue normaliser without starting a server or opening a browser.
-const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
-if (isDirectRun) main().catch(err => { console.error('Fatal startup error:', err); process.exit(1); });
+const isMain = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isMain) main().catch(err => { console.error('Fatal startup error:', err); process.exit(1); });
+
+export { buildMdIndex, buildCatalog, buildPlatforms, seedChanges, diffCatalogs, diffPlatforms, doRefresh };
