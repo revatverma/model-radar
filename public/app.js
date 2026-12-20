@@ -879,24 +879,23 @@ function renderHero() {
   const isAll = state.edition === 'all';
   $('#heroModels').textContent = fmtInt(scope.length);
   const fl = $('#heroFigureLabel');
-  $('#heroStat3').textContent = 'New in last 21 days';
-  $('#heroStat3v').textContent = fmtInt(fresh21);
+  // Null-safe stat updates: an older cached HTML shell (without heroStat ids) must never break the Overview.
+  const setStat = (i, label, value) => {
+    const k = document.getElementById('heroStat' + i), v = document.getElementById('heroStat' + i + 'v');
+    if (k) k.textContent = label;
+    if (v) v.textContent = value;
+  };
+  setStat(3, 'New in last 21 days', fmtInt(fresh21));
   if (isAll) {
-    if (fl) fl.firstChild.nodeValue = 'models tracked live\n              ';
-    $('#heroStat1').textContent = 'Model makers';
-    $('#heroStat1v').textContent = fmtInt(labs);
-    $('#heroStat2').textContent = 'Platforms & routers';
-    $('#heroStat2v').textContent = fmtInt(counts.platforms ?? (state.platforms || []).length);
-    $('#heroStat4').textContent = 'Pricing variants';
-    $('#heroStat4v').textContent = fmtInt(counts.variants ?? state.models.reduce((s2, m) => s2 + (m.variants || []).length, 0));
+    if (fl && fl.firstChild) fl.firstChild.nodeValue = 'models tracked live\n              ';
+    setStat(1, 'Model makers', fmtInt(labs));
+    setStat(2, 'Platforms & routers', fmtInt(counts.platforms ?? (state.platforms || []).length));
+    setStat(4, 'Pricing variants', fmtInt(counts.variants ?? state.models.reduce((s2, m) => s2 + (m.variants || []).length, 0)));
   } else {
-    if (fl) fl.firstChild.nodeValue = isBest ? 'top-rated models in this edition\n              ' : 'free-tier models in this edition\n              ';
-    $('#heroStat1').textContent = isBest ? 'Top-rated models' : 'Free models';
-    $('#heroStat1v').textContent = fmtInt(isBest ? scored.length : freeModels.length);
-    $('#heroStat2').textContent = isBest ? 'Labs ranked' : 'Free offers';
-    $('#heroStat2v').textContent = fmtInt(isBest ? labs : freeVariants);
-    $('#heroStat4').textContent = isBest ? 'Median Intel' : 'Labs with free';
-    $('#heroStat4v').textContent = isBest ? (medIntel === null ? '—' : String(Math.round(medIntel))) : fmtInt(freeLabs);
+    if (fl && fl.firstChild) fl.firstChild.nodeValue = isBest ? 'top-rated models in this edition\n              ' : 'free-tier models in this edition\n              ';
+    setStat(1, isBest ? 'Top-rated models' : 'Free models', fmtInt(isBest ? scored.length : freeModels.length));
+    setStat(2, isBest ? 'Labs ranked' : 'Free offers', fmtInt(isBest ? labs : freeVariants));
+    setStat(4, isBest ? 'Median Intel' : 'Labs with free', isBest ? (medIntel === null ? '—' : String(Math.round(medIntel))) : fmtInt(freeLabs));
   }
   $('#heroRefreshMin').textContent = String(meta.refreshMinutes || 5);
   const srcOk = ['openrouter', 'modelsdev'].filter(k => meta.sources && meta.sources[k] && meta.sources[k].ok).length;

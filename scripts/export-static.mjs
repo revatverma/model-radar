@@ -22,6 +22,9 @@ const OPENROUTER_URL = process.env.OPENROUTER_URL || 'https://openrouter.ai/api/
 const MODELSDEV_URL = process.env.MODELSDEV_URL || 'https://models.dev/api.json';
 const BUILD_INTERVAL_MINUTES = Math.max(5, Number(process.env.BUILD_INTERVAL_MINUTES || 30));
 const COPY_FILES = ['index.html', 'styles.css', 'app.js', 'charts.js', 'favicon.svg', 'CNAME', 'frame-guard.js', 'sw.js'];
+// Per-build cache-busting token: new HTML always points at fresh JS/CSS/config/frame-guard URLs, so a stale cached
+// HTML shell can never be paired with a newer app.js (GitHub Pages caches files for ~10 minutes).
+const ASSET_VERSION = 'v=' + Date.now().toString(36);
 
 function arg(name) {
   const i = process.argv.indexOf('--' + name);
@@ -180,7 +183,15 @@ async function main() {
   fs.writeFileSync(path.join(OUT_DIR, 'data', 'snapshot.json'), JSON.stringify(snapshot));
   fs.writeFileSync(path.join(OUT_DIR, '_headers'), HEADERS_FILE);
   fs.writeFileSync(path.join(OUT_DIR, 'robots.txt'), 'User-agent: *\nAllow: /\n');
-  fs.writeFileSync(path.join(OUT_DIR, '404.html'), fs.readFileSync(path.join(PUBLIC_DIR, 'index.html')));
+  // Cache-busting asset URLs in the built HTML and the charts import inside app.js.
+  let indexHtml = fs.readFileSync(path.join(OUT_DIR, 'index.html'), 'utf8');
+  for (const asset of ['styles.css', 'frame-guard.js', 'config.js', 'app.js']) {
+    indexHtml = indexHtml.split('"./' + asset + '"').join('"./' + asset + '?' + ASSET_VERSION + '"');
+  }
+  fs.writeFileSync(path.join(OUT_DIR, 'index.html'), indexHtml);
+  const appBuilt = fs.readFileSync(path.join(OUT_DIR, 'app.js'), 'utf8').split("from './charts.js'").join("from './charts.js?" + ASSET_VERSION + "'");
+  fs.writeFileSync(path.join(OUT_DIR, 'app.js'), appBuilt);
+  fs.writeFileSync(path.join(OUT_DIR, '404.html'), indexHtml);
   fs.writeFileSync(path.join(OUT_DIR, '.nojekyll'), '');
 
   const snapBytes = fs.statSync(path.join(OUT_DIR, 'data', 'snapshot.json')).size;

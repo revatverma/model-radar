@@ -57,3 +57,9 @@ Re-verification after fixes:
 - Base working-tree checks (same source as pushed commit): syntax PASS, source guard 13/13, endpoint tests 10/10, static export 340 models, static scan 14/14.
 - D: copy remains a local-only folder (no .git) with the same code fixes plus editions/branding; checks: 13/13 source, 10/10 endpoint, 14/14 static, browser 0 errors, overflow 0 px.
 - Remaining: (1) the first navigation before the service worker activates relies on the synchronous frame guard + meta CSP (header set applies from activation onward); (2) confirm the first scheduled workflow run at :07/:37 actually fires (history earlier showed only push/manual runs); (3) optional account hardening: GitHub 2FA, secret scanning/push protection, security.txt contact.
+
+## Live edition release (commit 7c95362)
+
+- D: copy re-verified: syntax PASS, source guard 13/13, endpoint tests 10/10, static export 340 models, static scan 14/14; browser live/static: ALL 340 -> BEST 40 -> FREE 13 -> ALL 340, Compare, mobile, 0 console errors, overflow 0 px.
+- Security runtime tests: Service Worker on header-less host injects 8 headers on HTTP (9 on HTTPS); frame-guard escapes same-origin framing; cross-origin framing after activation blocked by CSP frame-ancestors none.
+- Pushed byte-identical build to revatverma/model-radar main at commit 7c95362 (deploy run 50646338650 success); live https://radar.revai.dev/ shows MODEL RADAR, ALL/FREE/BEST switch working (340/40/13), SW 9 headers, 0 console errors.
