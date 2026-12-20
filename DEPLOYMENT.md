@@ -2,6 +2,20 @@
 
 Model Radar is now **deployable as a static website**: the browser loads plain HTML/CSS/JS plus one JSON snapshot (`data/snapshot.json`). There is no server, database, login or API key in the public build, so the cheapest and safest way to host it is a free static host with a scheduled build that refreshes the snapshot.
 
+## Live deployment (20 December 2026)
+
+| Item | Value |
+|---|---|
+| Public URL | **https://radar.revai.dev/** (custom domain, HTTPS enforced, certificate approved) |
+| Repository | https://github.com/revatverma/model-radar (public, branch `main`) |
+| DNS | Cloudflare DNS: `CNAME radar -> revatverma.github.io`, **DNS only (grey cloud)** — keep it unproxied for GitHub Pages certificate issuance/renewal |
+| Old URL | https://revatverma.github.io/model-radar/ redirects (301) to the custom domain |
+| Change detection | Repository variable `SNAPSHOT_URL = https://radar.revai.dev/data/snapshot.json` |
+| Rebuild schedule | GitHub Actions cron `7,37 * * * *` (every 30 minutes, offset from the top of the hour to reduce GitHub cron delays) |
+| Security scan | 14/14 checks passed locally and on every deploy |
+
+The rest of this guide explains the options and steps that were used, plus alternatives (Cloudflare Pages, Netlify) and optional next steps such as redirects for `revai.dev` / `www.revai.dev`.
+
 | | Local live mode (unchanged) | Public static mode (new) |
 |---|---|---|
 | Start | `node server.mjs` → http://127.0.0.1:8792/ | `node scripts/export-static.mjs` → `dist/` uploaded to a static host |
