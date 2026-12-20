@@ -1050,6 +1050,8 @@ body[data-edition="best"] .spot-card:hover { border-color: rgba(251, 191, 21, 0.
 }
 body[data-edition="best"] .spot-rank { color: var(--warn); }
 .spot-top { display: flex; align-items: baseline; gap: 7px; }
+/* Pin all text rows to column 2; otherwise grid auto-placement drops .spot-sub into the 26px rank column and wraps it vertically. */
+.spot-top, .spot-name, .spot-sub { grid-column: 2; }
 .spot-intel { font: 800 22px/1 var(--font-mono); letter-spacing: -0.02em; }
 .spot-intel-label { font: 800 8px/1 var(--font-mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink-3); }
 .spot-name { font-weight: 680; font-size: 13.5px; }

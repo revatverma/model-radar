@@ -9,3 +9,48 @@ openrouter.key
 *.key
 *.bak
 *.log
+
+# >>> secret-guard (never commit secrets) >>>
+# Managed by D:\ai_projects\.secret-guard — keep this block in sync with gitignore-block.txt.
+# Credentials, API keys and certificates
+.env
+.env.*
+!.env.example
+openrouter.key
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.kdbx
+id_rsa
+id_ed25519
+.netrc
+.npmrc
+.pypirc
+secrets.json
+secrets/
+credentials*.json
+# Jira / Confluence / Atlassian configuration (contains API tokens)
+jira.config.json
+**/jira/jira.config.json
+**/confluence/*.config.json
+# Claude Code local settings, history and caches (contain API keys / private session data)
+.claude/
+**/.claude/
+.claude.json
+.claude.json.backup
+# Kilo / KiloCode configuration (contains provider keys)
+kilo.json
+kilo.jsonc
+**/kilo.json
+**/kilo.jsonc
+.kilo/
+**/.kilo/
+.kilocode/
+**/.kilocode/
+# OS / editor noise
+.DS_Store
+Thumbs.db
+# <<< secret-guard (never commit secrets) <<<

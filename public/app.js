@@ -1994,7 +1994,7 @@ function platformDrawerHtml(p) {
 // ---------------------------------------------------------------------------
 // Overview — market intel ("what buyers look for")
 // ---------------------------------------------------------------------------
-function intelCard(icon, title, why, picks, metricNote, emptyText = 'No models in this slice fit this signal.') {
+function intelCard(icon, title, why, picks, metricNote = '', emptyText = 'No models in this slice fit this signal.') {
   const rows = picks.length
     ? picks.map(p => `<button class="intel-row" type="button" data-open-model="${escAttr(p.m.id)}">
         ${companyAvatar(p.m, 'sm')}
@@ -2005,7 +2005,7 @@ function intelCard(icon, title, why, picks, metricNote, emptyText = 'No models i
   return `<div class="intel-card">
     <div class="intel-head"><span class="intel-ic">${ico(icon)}</span><div><div class="intel-title">${esc(title)}</div><div class="intel-why">${esc(why)}</div></div></div>
     <div class="intel-rows">${rows}</div>
-    <div class="intel-foot">${metricNote}</div>
+    <div class="intel-foot">${metricNote || ''}</div>
   </div>`;
 }
 
@@ -2095,17 +2095,23 @@ function freeMarketIntel(slice) {
   const pick = (list, stat, unit, subFn) => list.slice(0, 3).map(m => ({ m, stat: stat(m), unit: unit(m), sub: subFn(m) }));
   return [
     intelCard('spark', 'Most capable free models', 'Capability breadth across modalities, reasoning, tooling and open weights.',
-      pick(byCaps, m => String(capCount(m)), () => 'capabilities', m => `${m.companyName} · ${freeVariantCount(m)} free offer(s) · ${fmtCtx(m.context)} context`)),
+      pick(byCaps, m => String(capCount(m)), () => 'capabilities', m => `${m.companyName} · ${freeVariantCount(m)} free offer(s) · ${fmtCtx(m.context)} context`),
+      'Ranked by number of supported capability flags (modalities, reasoning, tools, structured output, web search, caching, open weights).'),
     intelCard('layers', 'Largest free-context models', 'Long-context workloads on zero-cost entry points.',
-      pick(byCtx, m => fmtCtx(m.context), () => 'context', m => `${m.companyName} · ${m.pricing.free ? 'base price $0' : 'base price ' + fmtUsd(m.pricing.input) + ' in'} · ${capCount(m)} capabilities`)),
+      pick(byCtx, m => fmtCtx(m.context), () => 'context', m => `${m.companyName} · ${m.pricing.free ? 'base price $0' : 'base price ' + fmtUsd(m.pricing.input) + ' in'} · ${capCount(m)} capabilities`),
+      'Largest context windows among free-tier models in view, then newest.'),
     intelCard('unlock', 'Most free-tier offers', 'How many zero-cost variants a maker exposes — standard, batch, TEE or free tier.',
-      pick(byOffers, m => String(freeVariantCount(m)), () => 'free offers', m => `${m.companyName} · ${m.pricing.free ? 'base price $0' : 'base price ' + fmtUsd(m.pricing.input) + ' in'} · ${capCount(m)} capabilities`)),
+      pick(byOffers, m => String(freeVariantCount(m)), () => 'free offers', m => `${m.companyName} · ${m.pricing.free ? 'base price $0' : 'base price ' + fmtUsd(m.pricing.input) + ' in'} · ${capCount(m)} capabilities`),
+      'Ranked by count of free pricing variants (free base price, free tier, batch or TEE offers).'),
     intelCard('server', 'Widest free availability', 'The more gateways carry a free model, the easier it is to switch or fail over.',
-      pick(byPlatforms, m => String(m.platforms ? m.platforms.length : 0), () => 'platforms', m => `${m.companyName} · ${freeVariantCount(m)} free offer(s) · ${fmtCtx(m.context)} context`)),
+      pick(byPlatforms, m => String(m.platforms ? m.platforms.length : 0), () => 'platforms', m => `${m.companyName} · ${freeVariantCount(m)} free offer(s) · ${fmtCtx(m.context)} context`),
+      'Ranked by number of access platforms carrying the model (matched through models.dev).'),
     intelCard('bolt', 'Newest free arrivals', 'Fresh zero-cost releases and free-tier additions from the last sync.',
-      pick(byNew, m => (isNewModel(m) ? 'New' : fmtShortDate(m.releaseDate)), () => 'release', m => `${m.companyName} · ${freeVariantCount(m)} free offer(s) · ${fmtUsd(m.pricing.input)} in / ${fmtUsd(m.pricing.output)} out`)),
+      pick(byNew, m => (isNewModel(m) ? 'New' : fmtShortDate(m.releaseDate)), () => 'release', m => `${m.companyName} · ${freeVariantCount(m)} free offer(s) · ${fmtUsd(m.pricing.input)} in / ${fmtUsd(m.pricing.output)} out`),
+      'Sorted by release / listing date; free-tier additions from the latest sync rise to the top.'),
     intelCard('spark', 'Free base with paid upgrades', 'Models that are free at base but expose paid tiers — useful when free limits are hit.',
-      pick(mixed, m => String(m.variants.length), () => 'pricing variants', m => `${m.companyName} · ${freeVariantCount(m)} free · ${m.variants.length - freeVariantCount(m)} paid offer(s) · ${fmtUsd(m.pricing.input)} in base`)),
+      pick(mixed, m => String(m.variants.length), () => 'pricing variants', m => `${m.companyName} · ${freeVariantCount(m)} free · ${m.variants.length - freeVariantCount(m)} paid offer(s) · ${fmtUsd(m.pricing.input)} in base`),
+      'Models with a free base price that also expose paid pricing variants.')
   ].join('');
 }
 
