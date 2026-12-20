@@ -1,5 +1,7 @@
 # Model Radar — live AI model intelligence dashboard
 
+**Live public website:** https://revatverma.github.io/model-radar/ (static build, rebuilt every 30 minutes by GitHub Actions)
+
 A local, zero-dependency dashboard of every AI model in the OpenRouter catalog, enriched with models.dev release metadata and 330+ access platforms (OpenRouter, Kilo Gateway, Vercel AI Gateway, Amazon Bedrock, Groq, …).
 
 ## Run

@@ -18,6 +18,11 @@ const SEL_KEY = 'modelRadar.compare.v1';
 // Runtime config comes from ./config.js: local server = live API + SSE; static export = snapshot JSON polling.
 const CFG = Object.assign({ static: false, dataUrl: '/api/models', statusUrl: '/api/status', refreshUrl: '/api/refresh', eventsUrl: '/api/events' }, window.RADAR_CONFIG || {});
 const STATIC = Boolean(CFG.static);
+// Static hosts (GitHub Pages CDN) cache files for ~10 min; a per-request query string keeps snapshot polls fresh.
+function dataUrlBust() {
+  if (!STATIC) return CFG.dataUrl;
+  return CFG.dataUrl + (CFG.dataUrl.includes('?') ? '&' : '?') + 't=' + Date.now();
+}
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const CAP_FILTERS = [
@@ -494,7 +499,7 @@ async function loadData(opts = {}) {
   if (!state.booted) showBoot(); else document.body.classList.add('refetching');
   let data;
   try {
-    const res = await fetch(CFG.dataUrl, { cache: 'no-store' });
+    const res = await fetch(dataUrlBust(), { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     data = await res.json();
   } catch (err) {
@@ -596,7 +601,7 @@ async function pollSnapshot(manual = false) {
   if (snapshotPolling) return;
   snapshotPolling = true;
   try {
-    const res = await fetch(CFG.dataUrl, { cache: 'no-store' });
+    const res = await fetch(dataUrlBust(), { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     state.pollOk = true;
