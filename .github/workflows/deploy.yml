@@ -71,3 +71,11 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Checkout (for IndexNow ping script)
+        uses: actions/checkout@v4
+
+      - name: Ping IndexNow for updated URLs
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: node scripts/ping-indexnow.mjs
