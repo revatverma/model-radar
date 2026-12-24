@@ -48,6 +48,11 @@ jobs:
           fi
 
       - name: Export static catalogue and site
+        env:
+          # Optional monetization config (repo Settings > Secrets and variables > Actions > Variables). Empty = feature off.
+          AFFILIATES_JSON: ${{ vars.AFFILIATES_JSON }}
+          NEWSLETTER_URL: ${{ vars.NEWSLETTER_URL }}
+          NEWSLETTER_PROVIDER: ${{ vars.NEWSLETTER_PROVIDER }}
         run: node scripts/export-static.mjs --previous "$RUNNER_TEMP/previous-snapshot.json"
 
       - name: Pre-deploy security check

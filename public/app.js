@@ -124,6 +124,20 @@ function safeHref(url) {
   const s = String(url || '').trim();
   return /^https?:\/\//i.test(s) ? affiliateUrl(s) : null;
 }
+// Raw affiliate/referral landing URL for a link's host (window.RADAR_AFFILIATES is injected at build time from
+// affiliates.json / the AFFILIATES_JSON repo variable). Returns null when the host has no referral entry.
+function affiliateRef(u) {
+  try {
+    const map = window.RADAR_AFFILIATES;
+    if (!map || typeof map !== 'object') return null;
+    const ref = map[new URL(u, location.href).hostname.replace(/^www\./i, '').toLowerCase()];
+    return (typeof ref === 'string' && /^https:\/\//i.test(ref)) ? ref : null;
+  } catch { return null; }
+}
+// rel attribute for an outbound link: affiliate-referred hosts are marked as sponsored (FTC/Google guidance) and nofollow.
+function extRel(u) {
+  return affiliateRef(u) ? 'sponsored noopener noreferrer' : 'noopener noreferrer';
+}
 
 function initials(name) {
   const words = String(name || '?').replace(/[·&/]/g, ' ').split(/[^A-Za-z0-9]+/).filter(Boolean);
@@ -1362,6 +1376,7 @@ function platformCardHtml(p) {
   const color = CAT_COLOR[p.category] || '#818cf8';
   const cov = Math.round((p.coverage || 0) * 100);
   const doc = safeHref(p.doc);
+  const ref = affiliateRef(p.doc || p.api);
   const where = p.api || p.doc || 'No public API base listed';
   return `<div class="pcard" role="button" tabindex="0" data-platform="${escAttr(p.id)}" aria-label="${escAttr(`${p.name}: ${p.matched} models in catalog, ${p.listed} listings`)}">
     <div class="pcard-top">
@@ -1379,7 +1394,10 @@ function platformCardHtml(p) {
     <div class="pcard-api">${ico('plug')}<code>${esc(where)}</code></div>
     <div class="pcard-foot">
       <span class="env" title="${escAttr((p.env || []).join(', ') || p.npm || p.id)}">${esc((p.env && p.env[0]) || p.npm || p.id)}</span>
-      ${doc ? `<a class="open-link" href="${escAttr(doc)}" target="_blank" rel="noopener noreferrer">Docs ${ico('external')}</a>` : ''}
+      <span class="pcard-links">
+        ${ref ? `<a class="pcard-cta" href="${escAttr(ref)}" target="_blank" rel="sponsored noopener noreferrer" data-affiliate="1">Try ${esc(p.name)} ${ico('external')}</a>` : ''}
+        ${doc ? `<a class="open-link" href="${escAttr(doc)}" target="_blank" rel="${extRel(p.doc)}">Docs ${ico('external')}</a>` : ''}
+      </span>
     </div>
   </div>`;
 }
@@ -1779,7 +1797,9 @@ function modelDrawerHtml(m) {
     m.aliases.length ? `<span class="chip">${ico('layers')} ${esc(m.aliases[0])}</span>` : '',
   ].join('');
   const orUrl = safeHref(m.openrouterUrl);
-  const hfUrl = m.huggingFaceId ? safeHref('https://huggingface.co/' + m.huggingFaceId) : null;
+  const orRef = m.openrouterUrl ? affiliateRef(m.openrouterUrl) : null;
+  const hfHref = m.huggingFaceId ? 'https://huggingface.co/' + m.huggingFaceId : null;
+  const hfUrl = hfHref ? safeHref(hfHref) : null;
 
   // Pricing
   const pgrid = [
@@ -1886,8 +1906,9 @@ function modelDrawerHtml(m) {
     </div>
     <div class="d-actions">
       <button class="btn ${sel ? 'btn-ghost' : 'btn-primary'} btn-sm" type="button" data-drawer-cmp="${escAttr(m.id)}">${ico(sel ? 'check' : 'plus')} ${sel ? 'In compare · remove' : 'Add to compare'}</button>
-      ${orUrl ? `<a class="btn btn-ghost btn-sm" href="${escAttr(orUrl)}" target="_blank" rel="noopener noreferrer">OpenRouter ${ico('external')}</a>` : ''}
-      ${hfUrl ? `<a class="btn btn-ghost btn-sm" href="${escAttr(hfUrl)}" target="_blank" rel="noopener noreferrer">Weights on HF ${ico('external')}</a>` : ''}
+      ${orRef ? `<a class="btn btn-ghost btn-sm" href="${escAttr(orRef)}" target="_blank" rel="sponsored noopener noreferrer" data-affiliate="1">Get an OpenRouter API key ${ico('external')}</a>` : ''}
+      ${orUrl ? `<a class="btn btn-ghost btn-sm" href="${escAttr(orUrl)}" target="_blank" rel="${extRel(m.openrouterUrl)}">OpenRouter ${ico('external')}</a>` : ''}
+      ${hfUrl ? `<a class="btn btn-ghost btn-sm" href="${escAttr(hfUrl)}" target="_blank" rel="${extRel(hfHref)}">Weights on HF ${ico('external')}</a>` : ''}
     </div>
     <p class="d-desc">${esc(m.description || 'No description was provided for this model in the catalog.')}</p>
 
@@ -1936,11 +1957,11 @@ function modelDrawerHtml(m) {
     <div class="d-section">
       <h3 class="d-section-title">References &amp; links</h3>
       <div class="src-links" style="padding-top:0">
-        ${orUrl ? `<a class="src-link" href="${escAttr(orUrl)}" target="_blank" rel="noopener noreferrer">${ico('external')}<code>OpenRouter · ${esc(m.id)}</code></a>` : ''}
+        ${orUrl ? `<a class="src-link" href="${escAttr(orUrl)}" target="_blank" rel="${extRel(m.openrouterUrl)}">${ico('external')}<code>OpenRouter · ${esc(m.id)}</code></a>` : ''}
         <a class="src-link" href="https://models.dev" target="_blank" rel="noopener noreferrer">${ico('external')}<code>models.dev · release &amp; provider data</code></a>
         ${aa ? `<a class="src-link" href="https://artificialanalysis.ai" target="_blank" rel="noopener noreferrer">${ico('external')}<code>Artificial Analysis · indices</code></a>` : ''}
         ${da ? `<a class="src-link" href="https://www.designarena.ai" target="_blank" rel="noopener noreferrer">${ico('external')}<code>Design Arena · Elo</code></a>` : ''}
-        ${hfUrl ? `<a class="src-link" href="${escAttr(hfUrl)}" target="_blank" rel="noopener noreferrer">${ico('external')}<code>Hugging Face · ${esc(m.huggingFaceId)}</code></a>` : ''}
+        ${hfUrl ? `<a class="src-link" href="${escAttr(hfUrl)}" target="_blank" rel="${extRel(hfHref)}">${ico('external')}<code>Hugging Face · ${esc(m.huggingFaceId)}</code></a>` : ''}
         <button class="src-link" type="button" data-nav="sources" style="cursor:pointer">${ico('info')}<code>How these numbers are computed</code></button>
       </div>
       <div class="d-note">Links open the original source pages. Benchmark values are republished from the OpenRouter catalog; platform coverage comes from models.dev.</div>
@@ -1952,6 +1973,7 @@ function platformDrawerHtml(p) {
   const color = CAT_COLOR[p.category] || '#818cf8';
   const cov = Math.round((p.coverage || 0) * 100);
   const doc = safeHref(p.doc);
+  const ref = affiliateRef(p.doc || p.api);
   const matched = state.models.filter(m => (p.modelIds || []).includes(m.id)).sort((a, b) => newestTs(b) - newestTs(a) || a.name.localeCompare(b.name));
   const limit = 48;
   const shown = state.drawerPlatAll ? matched : matched.slice(0, limit);
@@ -1959,7 +1981,7 @@ function platformDrawerHtml(p) {
     ['Category', esc(CAT_LABEL[p.category] || p.category)],
     ['Platform ID', `<code style="font-family:var(--font-mono);font-size:11px">${esc(p.id)}</code>`],
     ['API base', p.api ? `<code style="font-family:var(--font-mono);font-size:11px">${esc(p.api)}</code>` : '—'],
-    ['Documentation', doc ? `<a href="${escAttr(doc)}" target="_blank" rel="noopener noreferrer">${esc(p.doc)} ${ico('external')}</a>` : '—'],
+    ['Documentation', doc ? `<a href="${escAttr(doc)}" target="_blank" rel="${extRel(p.doc)}">${esc(p.doc)} ${ico('external')}</a>` : '—'],
     ['SDK package', p.npm ? `<code style="font-family:var(--font-mono);font-size:11px">${esc(p.npm)}</code>` : '—'],
     ['Environment variables', (p.env && p.env.length) ? p.env.map(e => `<span class="chip" style="font-family:var(--font-mono);font-size:10.5px">${esc(e)}</span>`).join(' ') : '—'],
   ];
@@ -1974,7 +1996,8 @@ function platformDrawerHtml(p) {
       </div>
     </div>
     <div class="d-actions">
-      ${doc ? `<a class="btn btn-primary btn-sm" href="${escAttr(doc)}" target="_blank" rel="noopener noreferrer">Open documentation ${ico('external')}</a>` : ''}
+      ${ref ? `<a class="btn btn-primary btn-sm" href="${escAttr(ref)}" target="_blank" rel="sponsored noopener noreferrer" data-affiliate="1">Try ${esc(p.name)} ${ico('external')}</a>` : ''}
+      ${doc ? `<a class="btn ${ref ? 'btn-ghost' : 'btn-primary'} btn-sm" href="${escAttr(doc)}" target="_blank" rel="${extRel(p.doc)}">Open documentation ${ico('external')}</a>` : ''}
       ${p.api ? `<button class="btn btn-ghost btn-sm" type="button" data-copy-api="${escAttr(p.api)}">${ico('copy')} Copy API base</button>` : ''}
     </div>
     <div class="d-section" style="margin-top:18px">
@@ -2133,7 +2156,7 @@ function freeMarketIntel(slice) {
 function refLink(href, label) {
   const u = safeHref(href);
   if (!u) return '';
-  return `<a class="src-link" href="${escAttr(u)}" target="_blank" rel="noopener noreferrer">${ico('external')}<code>${esc(label)}</code></a>`;
+  return `<a class="src-link" href="${escAttr(u)}" target="_blank" rel="${extRel(href)}">${ico('external')}<code>${esc(label)}</code></a>`;
 }
 
 function sourceCard({ name, role, badge, neutral = false, color, desc, bullets, links }) {
@@ -2478,9 +2501,25 @@ function bindGlobalEvents() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && state.booted) pollStatus(); });
 }
 
+// AI Price Watch newsletter band: shown only when window.RADAR_NEWSLETTER is configured at build time
+// (newsletter.json or the NEWSLETTER_URL repo variable). The CTA links to the provider's hosted subscribe page.
+function initNewsletter() {
+  const nl = window.RADAR_NEWSLETTER;
+  const band = document.getElementById('nlBand');
+  if (!nl || !band || typeof nl.subscribeUrl !== 'string' || !/^https:\/\//i.test(nl.subscribeUrl)) return;
+  const title = document.getElementById('nlTitle');
+  const blurb = document.getElementById('nlBlurb');
+  const cta = document.getElementById('nlCta');
+  if (title) title.textContent = nl.title || 'AI Price Watch';
+  if (blurb) blurb.textContent = nl.blurb || '';
+  if (cta) { cta.textContent = (nl.button || 'Subscribe free') + ' →'; cta.href = nl.subscribeUrl; }
+  band.hidden = false;
+}
+
 function init() {
   state.edition = loadEdition();
   updateEditionUI();
+  initNewsletter();
   buildRail();
   initChartsGrid();
   applyEditionDefaults();

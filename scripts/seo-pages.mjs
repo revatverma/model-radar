@@ -7,6 +7,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const DEFAULT_BASE = 'https://radar.revai.dev';
+// Site-wide build context set by buildSeoPages(): newsletter config (or null when not configured).
+const SITE = { newsletter: null };
+
+function newsletterBand() {
+  const nl = SITE.newsletter;
+  if (!nl) return '';
+  return `<aside class="nl-cta" aria-label="Newsletter">
+  <div><b>${esc(nl.title)}</b> — ${esc(nl.blurb)}</div>
+  <a class="cta" href="${esc(nl.subscribeUrl)}" target="_blank" rel="noopener noreferrer">${esc(nl.button)} →</a>
+</aside>\n`;
+}
 
 function esc(s) {
   return String(s == null ? '' : s)
@@ -196,8 +207,8 @@ ${ld}</head>
 <main>
 ${body}
 </main>
-<footer>
-  <p>Model Radar — live AI model intelligence. Data aggregated from public catalogues; prices in USD per 1M tokens. <a href="${p}">Open the live dashboard</a> · <a href="${p}dataset.html">Open dataset</a> · <a href="${p}embed.html">Embed</a> · <a href="${p}sponsor.html">Sponsor</a> · <a href="${p}disclosure.html">Affiliate disclosure</a></p>
+${newsletterBand()}<footer>
+  <p>Model Radar — live AI model intelligence. Data aggregated from public catalogues; prices in USD per 1M tokens. <a href="${p}">Open the live dashboard</a> · <a href="${p}dataset.html">Open dataset</a> · <a href="${p}embed.html">Embed</a> · <a href="${p}newsletter.html">AI Price Watch newsletter</a> · <a href="${p}sponsor.html">Sponsor</a> · <a href="${p}disclosure.html">Affiliate disclosure</a></p>
 </footer>
 </body>
 </html>
@@ -381,6 +392,7 @@ export function buildSeoPages(snapshot, opts = {}) {
   const baseUrl = String(opts.baseUrl || DEFAULT_BASE).replace(/\/+$/, '');
   const assetVersion = opts.assetVersion || '';
   const distDir = opts.distDir;
+  SITE.newsletter = opts.newsletter || null;
   if (!distDir) throw new Error('buildSeoPages: distDir is required');
   const models = (snapshot.models || []).slice();
   const lastmod = String((snapshot.meta && snapshot.meta.fetchedAt) || new Date().toISOString()).slice(0, 10);
@@ -512,7 +524,41 @@ ${snippet}
     urls.push({ loc: canonical, lastmod });
   }
 
-  // 3f. RSS change feed
+  // 3f. Newsletter page (AI Price Watch)
+  {
+    const nl = SITE.newsletter;
+    const canonical = baseUrl + '/newsletter.html';
+    const title = 'AI Price Watch — Weekly AI Model Price & Release Digest | Model Radar';
+    const desc = 'A free weekly email digest of AI model price moves, new releases, free picks and capability changes, built from the live Model Radar catalogue.';
+    const signup = nl
+      ? `<p><a class="cta" href="${esc(nl.subscribeUrl)}" target="_blank" rel="noopener noreferrer">${esc(nl.button)} →</a></p>
+<p class="note">Signup and delivery are handled by our email provider (${esc(nl.provider)}). One email a week; unsubscribe in one click.</p>`
+      : `<p class="note">Email signup opens shortly. In the meantime, follow new models and price moves through the <a href="./feed.xml">RSS change feed</a> or the <a href="./dataset.html">open dataset</a>.</p>`;
+    const body = `<h1>AI Price Watch — Weekly AI Model Digest</h1>
+<p class="lede">One short email every Monday: what moved in AI model pricing, what launched, what got cheaper — and which models are the best value right now.</p>
+<h2>What you get</h2>
+<ul>
+<li><b>Price moves</b> — the biggest input/output price drops and increases across labs, per 1M tokens.</li>
+<li><b>New models</b> — every model added to the Model Radar catalogue, with its lab, context window and price.</li>
+<li><b>Free picks</b> — new zero-cost models and free-tier offers worth knowing about.</li>
+<li><b>Cheapest right now</b> — the best blended-price picks (input + 3× output) for cost-sensitive workloads.</li>
+<li><b>Capability changes</b> — new context windows, modalities, reasoning flags and open-weight releases.</li>
+</ul>
+<h2>Subscribe</h2>
+${signup}
+<h2>How it works</h2>
+<ul>
+<li>Built automatically from the same live public catalogues that power <a href="./">the Model Radar dashboard</a> — no hand-picked picks, no paid placement.</li>
+<li>One email a week. No spam, no selling your address, unsubscribe in one click from every issue.</li>
+<li>Past issues are public: <a href="https://github.com/revatverma/model-radar/tree/main/newsletter/issues">newsletter archive on GitHub</a>.</li>
+</ul>
+<h2>Privacy</h2>
+<p class="note">Your email address is stored by the newsletter provider only to send AI Price Watch. Model Radar sets no cookies or analytics; signup happens on the provider's page, governed by their privacy policy. See also our <a href="./disclosure.html">affiliate disclosure</a>.</p>`;
+    write('newsletter.html', pageShell({ title, description: desc, canonical, depth: 0, body, assetVersion, jsonLd: { '@context': 'https://schema.org', '@type': 'WebPage', name: 'AI Price Watch', description: desc, url: canonical } }));
+    urls.push({ loc: canonical, lastmod });
+  }
+
+  // 3g. RSS change feed
   write('feed.xml', buildFeed(snapshot, baseUrl));
 
   // 4. sitemap.xml

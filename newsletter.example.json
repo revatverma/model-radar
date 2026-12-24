@@ -1,0 +1,8 @@
+{
+  "_comment": "Copy to newsletter.json and replace YOUR-BUTTONDOWN-USERNAME with your Buttondown username (the page https://buttondown.com/<username> is your hosted subscribe page). In CI you can instead set the GitHub Actions repository variables NEWSLETTER_URL (and optionally NEWSLETTER_PROVIDER). Never leave a placeholder in newsletter.json - the build treats it as 'newsletter off'.",
+  "provider": "buttondown",
+  "subscribeUrl": "https://buttondown.com/YOUR-BUTTONDOWN-USERNAME",
+  "title": "AI Price Watch",
+  "blurb": "The week's AI model price moves, new releases and free picks - one short email, every Monday.",
+  "button": "Subscribe free"
+}

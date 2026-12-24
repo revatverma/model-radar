@@ -1,0 +1,50 @@
+# Copy this file to .github/workflows/newsletter.yml to enable the weekly AI Price Watch digest.
+# Every Monday 06:30 UTC it diffs the live Model Radar snapshot against newsletter/baseline.json, writes
+# newsletter/issues/<date>.md + .html, updates the baseline and commits them. If the repository secret
+# BUTTONDOWN_API_KEY is set it also creates a DRAFT email in Buttondown for review (never sends automatically).
+name: AI Price Watch weekly digest
+
+on:
+  schedule:
+    - cron: "30 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: newsletter-digest
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build digest from live snapshot
+        env:
+          SNAPSHOT_URL: ${{ vars.SNAPSHOT_URL || 'https://radar.revai.dev/data/snapshot.json' }}
+          BUTTONDOWN_API_KEY: ${{ secrets.BUTTONDOWN_API_KEY }}
+        run: node scripts/newsletter-digest.mjs --draft
+
+      - name: Commit issue and baseline
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add newsletter/baseline.json newsletter/issues
+          if git diff --cached --quiet; then
+            echo "No newsletter changes to commit."
+          else
+            git commit -m "AI Price Watch digest $(date -u +%F)"
+            git push
+          fi

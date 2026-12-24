@@ -27,3 +27,7 @@ tbody tr:last-child td { border-bottom: 0; }
 ul { color: #cfd9ea; }
 footer { border-top: 1px solid #1d283c; padding: 18px 20px 32px; color: #7d8aa0; font-size: 13px; }
 footer p { max-width: 1120px; margin: 0 auto; }
+
+/* AI Price Watch newsletter CTA band (rendered above the footer when the newsletter is configured) */
+.nl-cta { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; width: calc(100% - 40px); max-width: 1120px; margin: 0 auto 18px; padding: 16px 20px; border: 1px solid #1d283c; border-radius: 12px; background: linear-gradient(120deg, rgba(56, 189, 248, 0.09), rgba(139, 92, 246, 0.07)); color: #cfd9ea; font-size: 14px; }
+.nl-cta .cta { margin-top: 0; white-space: nowrap; }

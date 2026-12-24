@@ -1,7 +1,7 @@
 {
-  "_comment": "Copy to affiliates.json (git-ignored) and fill in your real referral links. Keys are hostnames without www; values are https URLs whose query parameters are merged into matching outbound links at build time. Only https values are accepted.",
-  "openrouter.ai": "https://openrouter.ai/?ref=YOUR_REF_CODE",
-  "together.ai": "https://www.together.ai/?ref=YOUR_REF_CODE",
-  "replicate.com": "https://replicate.com/?ref=YOUR_REF_CODE",
-  "elevenlabs.io": "https://elevenlabs.io/?ref=YOUR_REF_CODE"
+  "_comment": "Copy to affiliates.json (git-ignored) and fill in your real referral links, OR set the GitHub Actions repository variable AFFILIATES_JSON to this JSON object (the deployed build reads it). Keys are hostnames without www; values are https URLs whose query parameters are merged into matching outbound links, and the raw URL becomes a labelled 'Try <platform>' CTA on platform cards/dossiers. Only https values are accepted. Links that match an entry get rel=\"sponsored noopener noreferrer\".",
+  "_verified_programs_2026_12": "As of Dec 2026 the only public AI-API referral programs found were: ElevenLabs affiliate (PartnerStack, 22% first 12 months on paid plans), RunPod referral (5% serverless / 3% pod spend credits for 6 months), LLM Gateway ('earn 1% of referred LLM spend'). OpenRouter, Together AI, Replicate, Groq, Fireworks and Hugging Face had no public affiliate program - do not add codes you do not hold. Re-check terms before adding.",
+  "elevenlabs.io": "https://elevenlabs.io/?from=YOUR_PARTNER_ID",
+  "llmgateway.io": "https://llmgateway.io/?ref=YOUR_REF_CODE",
+  "runpod.io": "https://www.runpod.io/?ref=YOUR_REF_CODE"
 }

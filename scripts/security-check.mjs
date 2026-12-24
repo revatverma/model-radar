@@ -117,13 +117,15 @@ const robotsTxt = fs.existsSync(path.join(DIST, 'robots.txt')) ? read({ path: pa
 const missingInSitemap = sitemapLocs.filter(u => { try { const p = new URL(u).pathname; const rel = p === '/' ? 'index.html' : p.replace(/^\//, ''); return !fs.existsSync(path.join(DIST, rel)); } catch { return true; } });
 check('sitemap.xml lists existing pages and robots.txt points to it', sitemapLocs.length >= seoPages.length + 1 && missingInSitemap.length === 0 && robotsTxt.includes('Sitemap: https://radar.revai.dev/sitemap.xml'), `${sitemapLocs.length} URLs, ${missingInSitemap.length} broken`);
 
-// 5. External links opened in a new tab use rel="noopener"
+// 5. External links opened in a new tab use rel noopener (affiliate links may add "sponsored" before it;
+//    dynamic rel attributes come from extRel(), which always returns a noopener value)
+const relRe = /rel="(?:[^"]*noopener[^"]*|\$\{extRel\([^)]*\)\})"/g;
 const indexBlank = (index.match(/target="_blank"/g) || []).length;
-const indexRel = (index.match(/rel="noopener noreferrer"/g) || []).length;
+const indexRel = (index.match(relRe) || []).length;
 const appJs = read({ path: path.join(DIST, 'app.js') });
 const appBlank = (appJs.match(/target="_blank"/g) || []).length;
-const appRel = (appJs.match(/rel="noopener noreferrer"/g) || []).length;
-check('All target="_blank" links carry rel="noopener noreferrer"', indexBlank <= indexRel && appBlank <= appRel, `index ${indexBlank}/${indexRel}, app.js ${appBlank}/${appRel}`);
+const appRel = (appJs.match(relRe) || []).length;
+check('All target="_blank" links carry rel="noopener …"', indexBlank <= indexRel && appBlank <= appRel && /function extRel\(/.test(appJs), `index ${indexBlank}/${indexRel}, app.js ${appBlank}/${appRel}`);
 
 // 6. No mixed content: no http:// resource loads in HTML/config/CSS (SVG xmlns namespaces like http://www.w3.org/2000/svg are not requests)
 const httpSrc = [];
