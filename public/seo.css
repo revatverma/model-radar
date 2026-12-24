@@ -31,3 +31,15 @@ footer p { max-width: 1120px; margin: 0 auto; }
 /* AI Price Watch newsletter CTA band (rendered above the footer when the newsletter is configured) */
 .nl-cta { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; width: calc(100% - 40px); max-width: 1120px; margin: 0 auto 18px; padding: 16px 20px; border: 1px solid #1d283c; border-radius: 12px; background: linear-gradient(120deg, rgba(56, 189, 248, 0.09), rgba(139, 92, 246, 0.07)); color: #cfd9ea; font-size: 14px; }
 .nl-cta .cta { margin-top: 0; white-space: nowrap; }
+
+/* Labelled Partner tools strip (affiliate partners without a platform card) */
+.partners { width: calc(100% - 40px); max-width: 1120px; margin: 0 auto 18px; padding: 14px 20px; border: 1px solid #1d283c; border-radius: 12px; background: #0e1424; }
+.partners-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 0 0 10px; font-size: 14px; color: #e6edf7; }
+.partners-disc { color: #7d8aa0; font-size: 12px; }
+.partner { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 10px 12px; border: 1px solid #1d283c; border-radius: 10px; background: #111a2c; color: #cfd9ea; text-decoration: none; }
+.partner:hover { border-color: #2f6f9e; text-decoration: none; }
+.partner-main { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.partner-main b { color: #e6edf7; }
+.partner-cat { padding: 1px 8px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: #9fdcff; font-size: 11.5px; }
+.partner-tag { color: #93a1b8; font-size: 13px; }
+.partner-go { color: #7cc4ff; font-weight: 600; font-size: 13.5px; white-space: nowrap; }

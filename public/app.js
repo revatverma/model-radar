@@ -1448,7 +1448,25 @@ function renderPlatformDirectory() {
     <div class="plat-grid">${visible.map(platformCardHtml).join('')}</div>` + loadMoreHtml(visible.length, filtered.length, PAGE_SIZE_PLATFORMS, 'platforms');
 }
 
+// Labelled Partner tools strip: affiliate partners that are not in the platform catalogue (window.RADAR_PARTNERS from
+// partners.json at build time). Every link is marked rel="sponsored noopener noreferrer" and carries the disclosure link.
+function renderPartnerTools() {
+  const host = document.getElementById('partnerTools');
+  if (!host) return;
+  const list = Array.isArray(window.RADAR_PARTNERS) ? window.RADAR_PARTNERS.filter(p => p && typeof p.url === 'string' && /^https:\/\//i.test(p.url)) : [];
+  if (!list.length) { host.hidden = true; return; }
+  host.innerHTML = `<div class="partner-strip">
+    <div class="partner-head"><span class="sec-kicker">Partner tools</span><span class="partner-disc">Sponsored · we may earn a commission — <a href="./disclosure.html">disclosure</a></span></div>
+    <div class="partner-grid">${list.map(p => `<a class="partner-card" href="${escAttr(p.url)}" target="_blank" rel="sponsored noopener noreferrer" data-affiliate="1">
+      <div class="partner-main"><div class="partner-name">${esc(p.name)} <span class="partner-cat">${esc(p.category || 'Partner')}</span></div>${p.tagline ? `<p class="partner-tag">${esc(p.tagline)}</p>` : ''}</div>
+      <span class="partner-go">Visit ${esc(p.name)} →</span>
+    </a>`).join('')}</div>
+  </div>`;
+  host.hidden = false;
+}
+
 function renderPlatformsView() {
+  renderPartnerTools();
   const ps = state.platforms;
   const counts = (state.meta && state.meta.counts) || {};
   const c = counts.platformCategories || {};

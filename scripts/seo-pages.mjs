@@ -8,7 +8,17 @@ import path from 'node:path';
 
 const DEFAULT_BASE = 'https://radar.revai.dev';
 // Site-wide build context set by buildSeoPages(): newsletter config (or null when not configured).
-const SITE = { newsletter: null };
+const SITE = { newsletter: null, partners: [] };
+
+// Labelled affiliate "Partner tools" strip for partners that have no platform card of their own (e.g. RunPod, ElevenLabs).
+function partnersBand(p) {
+  const list = SITE.partners;
+  if (!Array.isArray(list) || !list.length) return '';
+  return `<aside class="partners" aria-label="Partner tools">
+  <div class="partners-head"><b>Partner tools</b> <span class="partners-disc">Sponsored · we may earn a commission — <a href="${p}disclosure.html">disclosure</a></span></div>
+  ${list.map(x => `<a class="partner" href="${esc(x.url)}" target="_blank" rel="sponsored noopener noreferrer"><span class="partner-main"><b>${esc(x.name)}</b> <span class="partner-cat">${esc(x.category)}</span>${x.tagline ? `<span class="partner-tag">${esc(x.tagline)}</span>` : ''}</span><span class="partner-go">Visit ${esc(x.name)} →</span></a>`).join('\n  ')}
+</aside>\n`;
+}
 
 function newsletterBand() {
   const nl = SITE.newsletter;
@@ -207,7 +217,7 @@ ${ld}</head>
 <main>
 ${body}
 </main>
-${newsletterBand()}<footer>
+${partnersBand(p)}${newsletterBand()}<footer>
   <p>Model Radar — live AI model intelligence. Data aggregated from public catalogues; prices in USD per 1M tokens. <a href="${p}">Open the live dashboard</a> · <a href="${p}dataset.html">Open dataset</a> · <a href="${p}embed.html">Embed</a> · <a href="${p}newsletter.html">AI Price Watch newsletter</a> · <a href="${p}sponsor.html">Sponsor</a> · <a href="${p}disclosure.html">Affiliate disclosure</a></p>
 </footer>
 </body>
@@ -393,6 +403,7 @@ export function buildSeoPages(snapshot, opts = {}) {
   const assetVersion = opts.assetVersion || '';
   const distDir = opts.distDir;
   SITE.newsletter = opts.newsletter || null;
+  SITE.partners = Array.isArray(opts.partners) ? opts.partners : [];
   if (!distDir) throw new Error('buildSeoPages: distDir is required');
   const models = (snapshot.models || []).slice();
   const lastmod = String((snapshot.meta && snapshot.meta.fetchedAt) || new Date().toISOString()).slice(0, 10);
