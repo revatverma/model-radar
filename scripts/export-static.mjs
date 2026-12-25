@@ -24,6 +24,7 @@ const MODELSDEV_URL = process.env.MODELSDEV_URL || 'https://models.dev/api.json'
 const BUILD_INTERVAL_MINUTES = Math.max(5, Number(process.env.BUILD_INTERVAL_MINUTES || 30));
 const SITE_URL = (process.env.SITE_URL || 'https://radar.revai.dev').replace(/\/+$/, '');
 const COPY_FILES = ['index.html', 'styles.css', 'app.js', 'charts.js', 'favicon.svg', 'CNAME', 'frame-guard.js', 'sw.js', 'seo.css', 'og-image.png', 'c5b0ddd0-f015-4c95-9cab-89f991644d08.txt'];
+const EXTRA_FILES = ['scicalyx/privacy.html'];
 // Per-build cache-busting token: new HTML always points at fresh JS/CSS/config/frame-guard URLs, so a stale cached
 // HTML shell can never be paired with a newer app.js (GitHub Pages caches files for ~10 minutes).
 const ASSET_VERSION = 'v=' + Date.now().toString(36);
@@ -274,6 +275,14 @@ async function main() {
     const src = path.join(PUBLIC_DIR, f);
     if (!fs.existsSync(src)) throw new Error('Missing public file: ' + f);
     fs.copyFileSync(src, path.join(OUT_DIR, f));
+  }
+  // Extra nested static pages (served from the same GitHub Pages site), e.g. app privacy policies.
+  for (const f of EXTRA_FILES) {
+    const src = path.join(PUBLIC_DIR, f);
+    if (!fs.existsSync(src)) throw new Error('Missing public file: ' + f);
+    const dst = path.join(OUT_DIR, f);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
   }
   // Optional affiliate/referral registry (host -> https URL with query params). See affiliates.example.json.
   const affiliates = loadAffiliates();

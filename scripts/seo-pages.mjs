@@ -573,6 +573,8 @@ ${signup}
   write('feed.xml', buildFeed(snapshot, baseUrl));
 
   // 4. sitemap.xml
+  // Extra hand-written static pages served from public/ (not generated here) still belong in the sitemap.
+  urls.push({ loc: `${baseUrl}/scicalyx/privacy.html`, lastmod });
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
     urls.map(u => `  <url><loc>${esc(u.loc)}</loc><lastmod>${esc(u.lastmod)}</lastmod></url>`).join('\n') + `\n</urlset>\n`;
   write('sitemap.xml', sitemap);
