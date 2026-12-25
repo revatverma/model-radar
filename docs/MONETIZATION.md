@@ -106,3 +106,4 @@ Example value for `AFFILIATES_JSON`:
 - `scripts/security-check.mjs` — `rel` check accepts `sponsored` alongside `noopener`.
 - `scripts/newsletter-digest.mjs` — weekly digest generator.
 - `newsletter.example.json`, `affiliates.example.json` — templates.
+- `partners.json` — affiliate partners that have no platform card (currently RunPod `https://runpod.io?ref=p6jpib7l` and ElevenLabs PartnerStack Creator Affiliate `https://try.elevenlabs.io/0ffccj3d624y`, approved 25 Dec 2026). Rendered as a labelled "Partner tools" strip on the Platforms view + every static page, `rel="sponsored noopener noreferrer"`.

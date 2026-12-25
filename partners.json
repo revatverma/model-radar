@@ -4,5 +4,11 @@
     "url": "https://runpod.io?ref=p6jpib7l",
     "category": "GPU cloud",
     "tagline": "Cloud GPUs and serverless inference for AI models. New users get bonus credits after loading their first $10."
+  },
+  {
+    "name": "ElevenLabs",
+    "url": "https://try.elevenlabs.io/0ffccj3d624y",
+    "category": "Voice AI",
+    "tagline": "AI text-to-speech, voice cloning, dubbing and conversational voice agents."
   }
 ]
