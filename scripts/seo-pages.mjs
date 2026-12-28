@@ -8,7 +8,14 @@ import path from 'node:path';
 
 const DEFAULT_BASE = 'https://radar.revai.dev';
 // Site-wide build context set by buildSeoPages(): newsletter config (or null when not configured).
-const SITE = { newsletter: null, partners: [] };
+const SITE = { newsletter: null, partners: [], intervalMinutes: 30 };
+
+// Display name for the newsletter provider id (stored lowercase, e.g. "buttondown").
+function providerDisplayName(provider) {
+  const id = String(provider || '').trim().toLowerCase();
+  const known = { buttondown: 'Buttondown', beehiiv: 'Beehiiv', substack: 'Substack', mailerlite: 'MailerLite', convertkit: 'ConvertKit', mailchimp: 'Mailchimp' };
+  return known[id] || (id ? id.charAt(0).toUpperCase() + id.slice(1) : 'our email provider');
+}
 
 // Labelled affiliate "Partner tools" strip for partners that have no platform card of their own (e.g. RunPod, ElevenLabs).
 function partnersBand(p) {
@@ -212,13 +219,15 @@ ${ld}</head>
 <body>
 <header class="top">
   <a class="brand" href="${p}">Model Radar</a>
-  <nav><a href="${p}catalogue.html">Catalogue</a><a href="${p}models/cheapest.html">Cheapest</a><a href="${p}dataset.html">Dataset</a><a href="${p}embed.html">Embed</a><a href="${p}">Live dashboard</a></nav>
+  <nav><a href="${p}catalogue.html">Catalogue</a><a href="${p}models/cheapest.html">Cheapest</a><a href="${p}dataset.html">Dataset</a><a href="${p}embed.html">Embed</a><a href="${p}about.html">About</a><a href="${p}">Live dashboard</a></nav>
 </header>
 <main>
 ${body}
 </main>
 ${partnersBand(p)}${newsletterBand()}<footer>
-  <p>Model Radar — live AI model intelligence. Data aggregated from public catalogues; prices in USD per 1M tokens. <a href="${p}">Open the live dashboard</a> · <a href="${p}dataset.html">Open dataset</a> · <a href="${p}embed.html">Embed</a> · <a href="${p}newsletter.html">AI Price Watch newsletter</a> · <a href="${p}sponsor.html">Sponsor</a> · <a href="${p}disclosure.html">Affiliate disclosure</a></p>
+  <p>Model Radar is a RevAI project at <a href="${p}">radar.revai.dev</a> — live AI model intelligence, rebuilt every ${SITE.intervalMinutes} minutes from public catalogues; prices in USD per 1M tokens. Source code: <a href="https://github.com/revatverma/model-radar">github.com/revatverma/model-radar</a>.</p>
+  <p>Free to use, with no account and no API key. Revenue comes from clearly labelled affiliate and sponsored placements, which never affect model data, prices or rankings — see the <a href="${p}disclosure.html">affiliate disclosure</a>.</p>
+  <p><a href="${p}">Live dashboard</a> · <a href="${p}about.html">About</a> · <a href="${p}privacy.html">Privacy</a> · <a href="${p}terms.html">Terms</a> · <a href="${p}contact.html">Contact</a> · <a href="${p}dataset.html">Open dataset</a> · <a href="${p}embed.html">Embed</a> · <a href="${p}newsletter.html">AI Price Watch newsletter</a> · <a href="${p}sponsor.html">Sponsor</a> · <a href="${p}disclosure.html">Affiliate disclosure</a></p>
 </footer>
 </body>
 </html>
@@ -374,7 +383,14 @@ function buildFeed(snapshot, baseUrl) {
     const when = isNaN(at.getTime()) ? built : at.toISOString();
     const what = c.detail || (c.type === 'added' ? 'New model listed' : c.type === 'removed' ? 'Model delisted' : 'Model updated');
     const title = `${c.name || c.modelId || 'Model'}${c.companyName ? ' (' + c.companyName + ')' : ''} - ${c.type || 'change'}: ${what}`.slice(0, 180);
-    return `  <item>\n    <title>${xmlEsc(title)}</title>\n    <link>${xmlEsc(baseUrl + '/#models')}</link>\n    <guid isPermaLink="false">${xmlEsc(String(c.type || 'change') + ':' + String(c.modelId || '') + ':' + when)}</guid>\n    <pubDate>${xmlEsc(new Date(when).toUTCString())}</pubDate>\n    <description>${xmlEsc(`${what} - ${c.modelId || ''}`)}</description>\n  </item>`;
+    // Deep-link straight to the dossier (#model=/#platform= in public/app.js). A removed model
+    // has no dossier any more, so it links to the models catalogue instead of a dead deep link.
+    const link = c.platformId
+      ? baseUrl + '/#platform=' + encodeURIComponent(c.platformId)
+      : (c.type === 'removed' || !c.modelId)
+        ? baseUrl + '/#models'
+        : baseUrl + '/#model=' + encodeURIComponent(c.modelId);
+    return `  <item>\n    <title>${xmlEsc(title)}</title>\n    <link>${xmlEsc(link)}</link>\n    <guid isPermaLink="false">${xmlEsc(String(c.type || 'change') + ':' + String(c.modelId || '') + ':' + when)}</guid>\n    <pubDate>${xmlEsc(new Date(when).toUTCString())}</pubDate>\n    <description>${xmlEsc(`${what} - ${c.modelId || ''}`)}</description>\n  </item>`;
   }).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n<channel>\n<title>Model Radar — AI model changes</title>\n<link>${xmlEsc(baseUrl + '/')}</link>\n<atom:link href="${xmlEsc(baseUrl + '/feed.xml')}" rel="self" type="application/rss+xml"/>\n<description>New AI models, price changes and capability updates detected by Model Radar's live catalogue.</description>\n<lastBuildDate>${xmlEsc(new Date(built).toUTCString())}</lastBuildDate>\n${items}\n</channel>\n</rss>\n`;
 }
@@ -398,12 +414,50 @@ ${rows}
 </table>`;
 }
 
+// Pretty-URL alias page (e.g. /cheapest-ai-models/ -> ../models/cheapest.html): a script-free meta-refresh
+// redirect with a relative target (works at any mount point), an absolute canonical to the real page,
+// an h1, JSON-LD and a human link — the same shape security-check.mjs §4b requires of every static page.
+// Aliases are noindex,follow and stay out of the sitemap: they are redirects, not content, and
+// listing them would ask search engines to index dozens of duplicate redirect URLs.
+function redirectPage({ label, canonical, relativeTarget }) {
+  const title = label + ' | Model Radar';
+  const description = label + ' — this page has moved to ' + canonical + ' on Model Radar, the live AI model catalogue.';
+  const jsonLd = { '@context': 'https://schema.org', '@type': 'WebPage', name: label, description, url: canonical };
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}">
+<meta name="robots" content="noindex,follow">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0f1a">
+<meta http-equiv="refresh" content="0; url=${esc(relativeTarget)}">
+<link rel="canonical" href="${esc(canonical)}">
+<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>
+<style>body{margin:0;font:16px/1.6 system-ui,-apple-system,Segoe UI,Arial,sans-serif;background:#0b0f1a;color:#e6edf7}main{max-width:720px;margin:0 auto;padding:64px 20px}a{color:#7cc4ff}</style>
+</head>
+<body>
+<main>
+<h1>${esc(label)}</h1>
+<p>This page has moved. Continue to <a href="${esc(relativeTarget)}">${esc(label)}</a> on Model Radar.</p>
+</main>
+</body>
+</html>
+`;
+}
+
 export function buildSeoPages(snapshot, opts = {}) {
   const baseUrl = String(opts.baseUrl || DEFAULT_BASE).replace(/\/+$/, '');
   const assetVersion = opts.assetVersion || '';
   const distDir = opts.distDir;
   SITE.newsletter = opts.newsletter || null;
   SITE.partners = Array.isArray(opts.partners) ? opts.partners : [];
+  // Rebuild cadence stated in page copy: passed by export-static (BUILD_INTERVAL_MINUTES),
+  // falling back to the snapshot meta so direct callers still state the real interval.
+  const interval = Number(opts.intervalMinutes ?? (snapshot.meta && snapshot.meta.refreshMinutes) ?? (snapshot.meta && snapshot.meta.build && snapshot.meta.build.intervalMinutes));
+  SITE.intervalMinutes = Number.isFinite(interval) && interval > 0 ? interval : 30;
   if (!distDir) throw new Error('buildSeoPages: distDir is required');
   const models = (snapshot.models || []).slice();
   const lastmod = String((snapshot.meta && snapshot.meta.fetchedAt) || new Date().toISOString()).slice(0, 10);
@@ -511,7 +565,7 @@ ${snippet}
 <li><b>Sponsored comparison</b> — a labelled note on a relevant category or comparison page.</li>
 <li><b>Custom</b> — tell us what you have in mind.</li>
 </ul>
-<p class="note">Sponsorships never change model data, prices, rankings or comparisons. All paid placements are disclosed.</p>
+<p class="note">The dashboard is free to use, with no account and no API key. Sponsorships and affiliate links are how it is funded, and they never change model data, prices, rankings or comparisons. All paid placements are labelled and disclosed — see <a href="./about.html">About Model Radar</a> and the <a href="./disclosure.html">affiliate disclosure</a>.</p>
 <p>Get in touch via the project repository: <a href="https://github.com/revatverma/model-radar">github.com/revatverma/model-radar</a>.</p>`;
     write('sponsor.html', pageShell({ title, description: desc, canonical, depth: 0, body, assetVersion, jsonLd: { '@context': 'https://schema.org', '@type': 'WebPage', name: 'Sponsor Model Radar', description: desc, url: canonical } }));
     urls.push({ loc: canonical, lastmod });
@@ -543,7 +597,7 @@ ${snippet}
     const desc = 'A free weekly email digest of AI model price moves, new releases, free picks and capability changes, built from the live Model Radar catalogue.';
     const signup = nl
       ? `<p><a class="cta" href="${esc(nl.subscribeUrl)}" target="_blank" rel="noopener noreferrer">${esc(nl.button)} →</a></p>
-<p class="note">Signup and delivery are handled by our email provider (${esc(nl.provider)}). One email a week; unsubscribe in one click.</p>`
+<p class="note">Signup and delivery are handled by our email provider (${esc(providerDisplayName(nl.provider))}). One email a week; unsubscribe in one click.</p>`
       : `<p class="note">Email signup opens shortly. In the meantime, follow new models and price moves through the <a href="./feed.xml">RSS change feed</a> or the <a href="./dataset.html">open dataset</a>.</p>`;
     const body = `<h1>AI Price Watch — Weekly AI Model Digest</h1>
 <p class="lede">One short email every Monday: what moved in AI model pricing, what launched, what got cheaper — and which models are the best value right now.</p>
@@ -555,21 +609,185 @@ ${snippet}
 <li><b>Cheapest right now</b> — the best blended-price picks (input + 3× output) for cost-sensitive workloads.</li>
 <li><b>Capability changes</b> — new context windows, modalities, reasoning flags and open-weight releases.</li>
 </ul>
+<h2>What an issue contains</h2>
+<p>This is the format of a typical issue, generated from the catalogue diff since the previous issue — it is a description of the sections, not a past issue:</p>
+<ol>
+<li><b>The short version</b> — how many models joined the radar, and how many got cheaper or more expensive.</li>
+<li><b>Price drops</b> — models whose blended price (input + 3× output per 1M tokens) fell, with before/after prices.</li>
+<li><b>Price increases</b> — the same, for models that got more expensive.</li>
+<li><b>New on the radar</b> — newly listed models with lab, context window, price and capabilities.</li>
+<li><b>Capability upgrades</b> — models that gained image/PDF/audio/video input, reasoning, tool calling or open weights.</li>
+<li><b>Cheapest paid models right now</b> and <b>free models worth a look</b> — the current best-value and zero-cost picks.</li>
+</ol>
+<p class="note">Sections with nothing to report that week are left out. Generated issues are archived in the <a href="https://github.com/revatverma/model-radar/tree/main/newsletter/issues">newsletter/issues folder on GitHub</a>; if that folder is empty, the first issue has not been published yet.</p>
 <h2>Subscribe</h2>
 ${signup}
 <h2>How it works</h2>
 <ul>
 <li>Built automatically from the same live public catalogues that power <a href="./">the Model Radar dashboard</a> — no hand-picked picks, no paid placement.</li>
 <li>One email a week. No spam, no selling your address, unsubscribe in one click from every issue.</li>
-<li>Past issues are public: <a href="https://github.com/revatverma/model-radar/tree/main/newsletter/issues">newsletter archive on GitHub</a>.</li>
+<li>Generated issues are archived publicly: <a href="https://github.com/revatverma/model-radar/tree/main/newsletter/issues">newsletter archive on GitHub</a>.</li>
 </ul>
 <h2>Privacy</h2>
-<p class="note">Your email address is stored by the newsletter provider only to send AI Price Watch. Model Radar sets no cookies or analytics; signup happens on the provider's page, governed by their privacy policy. See also our <a href="./disclosure.html">affiliate disclosure</a>.</p>`;
+<p class="note">Your email address is stored by the newsletter provider only to send AI Price Watch. Model Radar sets no cookies or analytics; signup happens on the provider's page, governed by their privacy policy. See our <a href="./privacy.html">privacy policy</a> and <a href="./disclosure.html">affiliate disclosure</a>.</p>`;
     write('newsletter.html', pageShell({ title, description: desc, canonical, depth: 0, body, assetVersion, jsonLd: { '@context': 'https://schema.org', '@type': 'WebPage', name: 'AI Price Watch', description: desc, url: canonical } }));
     urls.push({ loc: canonical, lastmod });
   }
 
-  // 3g. RSS change feed
+  // 3f2. Trust pages: About / Privacy / Terms / Contact.
+  // Copy is limited to what the repo proves: RevAI domain (radar.revai.dev), public GitHub repo
+  // (revatverma/model-radar), Buttondown newsletter when configured, and the public build's actual
+  // behaviour (static site; no cookies/analytics/accounts/API keys; localStorage edition + compare).
+  {
+    const nl = SITE.newsletter;
+    const repo = 'https://github.com/revatverma/model-radar';
+    const newsletterLine = nl
+      ? ` You can also subscribe to <a href="./newsletter.html">${esc(nl.title)}</a>, the free weekly digest sent via ${esc(providerDisplayName(nl.provider))}.`
+      : '';
+    const pages = [
+      {
+        file: 'about.html',
+        name: 'About Model Radar',
+        title: 'About Model Radar — What It Is, Who Runs It & How It Is Funded',
+        desc: `Model Radar is a free RevAI dashboard for comparing AI models by price, context, capabilities, benchmarks and platform availability, rebuilt every ${SITE.intervalMinutes} minutes from public catalogues.`,
+        body: `<h1>About Model Radar</h1>
+<p class="lede">Model Radar is a free dashboard for developers and buyers choosing an AI model. It puts pricing, context windows, capabilities, benchmarks and platform availability for the models in the public catalogues in one place, so you can compare options side by side instead of tab-hopping between pricing pages.</p>
+<h2>Who it is for, and why not just one catalogue</h2>
+<p>A single provider or router catalogue tells you what that platform lists. Model Radar adds the cross-checks around it:</p>
+<ul>
+<li><b>Cross-platform availability</b> — which gateways, clouds and first-party APIs serve a model, from the models.dev provider catalogue.</li>
+<li><b>Benchmarks next to prices</b> — Artificial Analysis and Design Arena scores as republished in the OpenRouter catalogue, shown alongside cost so capability and price can be weighed together.</li>
+<li><b>Price-change tracking</b> — a change feed of new models, price moves and capability changes, also available as an <a href="./feed.xml">RSS feed</a> and the weekly <a href="./newsletter.html">AI Price Watch</a> digest.</li>
+<li><b>FREE and BEST editions</b> — one-click views of zero-cost / free-tier models and of models with a published Artificial Analysis Intelligence Index, on top of the full catalogue.</li>
+<li><b>An <a href="./dataset.html">open dataset</a></b> (CSV/JSON) and an <a href="./embed.html">embeddable price table</a> for your own analysis or writing.</li>
+</ul>
+<h2>Who runs it</h2>
+<p>Model Radar is a RevAI project, published at <a href="./">radar.revai.dev</a>. The source code is in the public GitHub repository <a href="${repo}">github.com/revatverma/model-radar</a> — the dashboard, the static-site build and the newsletter generator are all there. Questions, corrections and suggestions go through <a href="./contact.html">Contact</a>.</p>
+<h2>Data sources and method</h2>
+<p>Model data is aggregated from public catalogues: the OpenRouter Models API (models, pricing, modalities, and the republished Artificial Analysis and Design Arena benchmark fields) and models.dev (providers/platforms, release dates, reasoning options). The public site is a static build rebuilt every ${SITE.intervalMinutes} minutes; prices are USD per 1M tokens unless noted and are indicative — always confirm on the provider's own page before committing spend. The dashboard's <a href="./#sources">Sources &amp; method</a> view documents where every field comes from and how derived figures (such as blended price) are computed.</p>
+<h2>Free, and how it is funded</h2>
+<p>The dashboard is free to use, with no account and no API key, and it sets no cookies and runs no analytics (see <a href="./privacy.html">Privacy</a>). Revenue comes from clearly labelled affiliate links and sponsored placements, which never affect model data, prices, rankings or comparisons. The details are in the <a href="./disclosure.html">affiliate disclosure</a>; if you want to reach the same audience, see <a href="./sponsor.html">Sponsor Model Radar</a>.</p>
+<p><a class="cta" href="./">Open the live dashboard →</a></p>`,
+      },
+      {
+        file: 'privacy.html',
+        name: 'Privacy Policy',
+        title: 'Privacy Policy | Model Radar',
+        desc: 'Model Radar sets no cookies, runs no analytics and needs no account or API key. The only browser storage is your edition choice and compare selection, kept on your device.',
+        body: `<h1>Privacy Policy</h1>
+<p class="lede">Model Radar is built to need as little of your data as possible: the public site at radar.revai.dev is a static website with no accounts, no cookies, no analytics and no API keys.</p>
+<h2>What Model Radar stores in your browser</h2>
+<p>The dashboard uses your browser's <code>localStorage</code> for exactly two things, both kept only on your device and never sent to Model Radar:</p>
+<ul>
+<li><code>modelRadar.edition.v4</code> — which edition you last selected (ALL, FREE or BEST).</li>
+<li><code>modelRadar.compare.v1</code> — the model IDs in your compare selection.</li>
+</ul>
+<p>You can remove both at any time by clearing site data for radar.revai.dev in your browser. A small service worker is registered to add security headers the static host cannot set; it is network-only and caches nothing.</p>
+<h2>What Model Radar does not collect</h2>
+<ul>
+<li>No cookies are set, and no analytics, advertising or tracking scripts are loaded.</li>
+<li>There are no user accounts, logins or API keys, and no server-side code runs for visitors on the public build.</li>
+<li>Your searches, filters and comparisons happen in your browser against a public data snapshot.</li>
+</ul>
+<p>As with any website, the hosting and network infrastructure that delivers these pages may process basic request data (such as IP address and browser user-agent) to serve them; Model Radar itself does not use that data for tracking or profiling.</p>
+<h2>Newsletter</h2>
+<p>If you subscribe to <a href="./newsletter.html">AI Price Watch</a>, signup happens on the email provider's hosted page${nl ? ` (${esc(providerDisplayName(nl.provider))})` : ''}, and your email address is stored by that provider only to send the digest. Unsubscribe in one click from every issue. The provider's own privacy policy governs that processing.</p>
+<h2>Outbound, affiliate and sponsored links</h2>
+<p>Model Radar links out to model providers, platforms, benchmark sites and its GitHub repository. Once you follow a link, that site's privacy policy applies. Some outbound links are affiliate or referral links, and some placements are sponsored; both are labelled, and affiliate links carry <code>rel="sponsored"</code>. See the <a href="./disclosure.html">affiliate disclosure</a>.</p>
+<h2>Contact and changes</h2>
+<p>Questions about this policy: see <a href="./contact.html">Contact</a> (GitHub issues are public, so do not post personal data there). If the site's behaviour changes — for example if analytics were ever added — this page will be updated to say so.</p>`,
+      },
+      {
+        file: 'terms.html',
+        name: 'Terms of Use',
+        title: 'Terms of Use | Model Radar',
+        desc: 'Terms for using Model Radar: indicative catalogue data, verify prices with providers, labelled affiliate/sponsored links that never affect rankings, and no warranty.',
+        body: `<h1>Terms of Use</h1>
+<p class="lede">By using Model Radar at radar.revai.dev you agree to these terms. The dashboard, catalogue pages, dataset and newsletter are provided free of charge, with no account required.</p>
+<h2>Catalogue data is indicative</h2>
+<ul>
+<li>Model names, prices, context windows, capabilities, benchmarks and platform availability are aggregated from public catalogues (OpenRouter, models.dev, and Artificial Analysis / Design Arena scores as republished by OpenRouter) and rebuilt every ${SITE.intervalMinutes} minutes. They can be incomplete, delayed or wrong.</li>
+<li>Prices are list prices in USD per 1M tokens unless noted. Promotions, volume tiers, regional pricing, rate limits and free-tier terms are set by each provider and can differ from what is shown here.</li>
+<li>Nothing on Model Radar is financial, investment or professional advice. Verify pricing, limits and terms on the provider's own site before buying, integrating or committing spend.</li>
+</ul>
+<h2>Affiliate and sponsored content</h2>
+<p>Some outbound links are affiliate or referral links and some placements are sponsored. Both are labelled, and they never affect model data, prices, rankings or comparisons, which are generated from the public catalogues. See the <a href="./disclosure.html">affiliate disclosure</a> and <a href="./sponsor.html">sponsor page</a>.</p>
+<h2>Dataset and reuse</h2>
+<p>You may reuse the <a href="./dataset.html">open dataset</a> and <a href="./embed.html">embed snippet</a> with attribution to Model Radar and the upstream sources named on the dataset page. Model and platform names belong to their respective owners; listing a model or platform does not imply endorsement by, or affiliation with, its maker.</p>
+<h2>Acceptable use</h2>
+<p>Do not misrepresent Model Radar data as your own live feed, present sponsored or affiliate material as if it were Model Radar's ranking, or use the site in a way that disrupts it for others. External sites linked from Model Radar are governed by their own terms.</p>
+<h2>No warranty; liability</h2>
+<p>Model Radar is provided "as is", without warranties of any kind, including accuracy, availability or fitness for a particular purpose. To the extent permitted by law, Model Radar and RevAI are not liable for losses arising from reliance on catalogue data, from provider pricing or availability differing from what is shown, or from third-party sites and services linked here.</p>
+<h2>Changes</h2>
+<p>These terms, the site and its data sources may change; the current version is the one published on this page. Questions: see <a href="./contact.html">Contact</a>. See also <a href="./privacy.html">Privacy</a> and <a href="./about.html">About</a>.</p>`,
+      },
+      {
+        file: 'contact.html',
+        name: 'Contact Model Radar',
+        title: 'Contact Model Radar — Corrections, Questions & Sponsorship',
+        desc: 'Contact Model Radar through the public GitHub repository (issues for corrections and questions) or the AI Price Watch newsletter.',
+        body: `<h1>Contact Model Radar</h1>
+<p class="lede">The fastest way to reach Model Radar is through its public GitHub repository. There is no contact form on this site, and the dashboard needs no account.</p>
+<h2>Corrections, bugs and questions</h2>
+<p>Open an issue at <a href="${repo}/issues">github.com/revatverma/model-radar/issues</a>. For a data correction, include the model ID, what the dashboard shows, and a link to the provider or catalogue page that shows the correct value — that makes it fixable in one pass. Issues are public, so do not post personal data, API keys or anything private there.</p>
+<h2>Source code</h2>
+<p>The dashboard, static build and newsletter generator live at <a href="${repo}">github.com/revatverma/model-radar</a>.</p>
+<h2>Sponsorship and partnerships</h2>
+<p>See <a href="./sponsor.html">Sponsor Model Radar</a> for placement options, then get in touch via the repository above. Sponsored and affiliate placements are always labelled and never affect data or rankings (see the <a href="./disclosure.html">affiliate disclosure</a>).</p>
+<h2>Newsletter</h2>
+<p>For a weekly summary of price moves and new models instead of checking the dashboard, see <a href="./newsletter.html">AI Price Watch</a>.${newsletterLine}</p>
+<p class="note">Model Radar is a RevAI project at radar.revai.dev. For what the site does and how it is funded, see <a href="./about.html">About</a>; for what it stores in your browser, see <a href="./privacy.html">Privacy</a>.</p>`,
+      },
+    ];
+    for (const page of pages) {
+      const canonical = baseUrl + '/' + page.file;
+      write(page.file, pageShell({
+        title: page.title, description: page.desc, canonical, depth: 0, body: page.body, assetVersion,
+        jsonLd: { '@context': 'https://schema.org', '@type': 'WebPage', name: page.name, description: page.desc, url: canonical },
+      }));
+      urls.push({ loc: canonical, lastmod });
+    }
+  }
+
+  // 3g. Pretty-URL aliases: <alias>/index.html redirecting to the canonical .html page above.
+  // Only aliases whose target page was actually generated are emitted (categories/compare pairs vary per build).
+  const CATEGORY_ALIASES = {
+    cheapest: 'cheapest-ai-models', free: 'free-ai-models', 'long-context': 'long-context-ai-models',
+    vision: 'vision-ai-models', pdf: 'pdf-ai-models', audio: 'audio-ai-models', video: 'video-ai-models',
+    reasoning: 'reasoning-ai-models', 'open-weights': 'open-weight-ai-models',
+  };
+  const aliases = [
+    ['catalogue', 'catalogue.html', 'All AI Models — Live Catalogue'],
+    ['ai-models', 'catalogue.html', 'All AI Models — Live Catalogue'],
+    ...CATEGORIES.filter(cat => CATEGORY_ALIASES[cat.slug])
+      .map(cat => [CATEGORY_ALIASES[cat.slug], 'models/' + cat.slug + '.html', cat.h1]),
+    ...pairs.map(({ slug, a, b }) => [slug, 'compare/' + slug + '.html', a.name + ' vs ' + b.name]),
+    ['dataset', 'dataset.html', 'Model Radar Open Dataset'],
+    ['data/dataset', 'dataset.html', 'Model Radar Open Dataset'],
+    ['embed', 'embed.html', 'Embed Model Radar — AI Model Price Table'],
+    ['sponsor', 'sponsor.html', 'Sponsor Model Radar'],
+    ['affiliate-disclosure', 'disclosure.html', 'Affiliate Disclosure'],
+    ['disclosure', 'disclosure.html', 'Affiliate Disclosure'],
+    ['about', 'about.html', 'About Model Radar'],
+    ['privacy', 'privacy.html', 'Privacy Policy'],
+    ['terms', 'terms.html', 'Terms of Use'],
+    ['contact', 'contact.html', 'Contact Model Radar'],
+    ['newsletter', 'newsletter.html', 'AI Price Watch — Weekly AI Model Digest'],
+    ['ai-price-watch', 'newsletter.html', 'AI Price Watch — Weekly AI Model Digest'],
+  ];
+  const seenAliases = new Set();
+  let aliasPages = 0;
+  for (const [alias, target, label] of aliases) {
+    if (seenAliases.has(alias)) continue;
+    seenAliases.add(alias);
+    // Relative target computed from the alias depth: /x/ -> ../target, /data/dataset/ -> ../../target.
+    const relativeTarget = '../'.repeat(alias.split('/').length) + target;
+    write(path.join(alias, 'index.html'), redirectPage({ label, canonical: baseUrl + '/' + target, relativeTarget }));
+    // Deliberately NOT added to `urls`: alias redirects are noindex and must not be in the sitemap.
+    aliasPages++;
+  }
+
+  // 3h. RSS change feed
   write('feed.xml', buildFeed(snapshot, baseUrl));
 
   // 4. sitemap.xml
@@ -585,5 +803,5 @@ ${signup}
   // 6. security.txt
   write(path.join('.well-known', 'security.txt'), `Contact: ${baseUrl}/\nExpires: 2027-12-31T00:00:00.000Z\nPreferred-Languages: en\nCanonical: ${baseUrl}/.well-known/security.txt\n`);
 
-  return { pages: urls.length - 1, comparePages: pairs.length, categoryPages: CATEGORIES.length, urls };
+  return { pages: urls.length - 1, comparePages: pairs.length, categoryPages: CATEGORIES.length, aliasPages, urls };
 }

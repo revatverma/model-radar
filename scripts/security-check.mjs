@@ -90,32 +90,73 @@ check('No inline executable <script> blocks in index.html', inlineScripts.length
 const inlineHandlers = (index.match(/\son[a-z]+\s*=\s*["']/gi) || []).length;
 check('No inline event handlers (onclick=…) in index.html', inlineHandlers === 0, `${inlineHandlers} found`);
 
-// 4b. Generated static SEO pages: script-free, local assets only, canonical + JSON-LD present
+// 4b. Generated static SEO pages: script-free, local assets only, canonical + JSON-LD present.
+// Two kinds of page live here and must not be conflated:
+//   - content pages (catalogue/categories/comparisons/trust pages): indexable, in the sitemap;
+//   - alias redirect pages (pretty-URL <alias>/index.html with a meta-refresh to the canonical
+//     .html page): noindex,follow, and deliberately NOT in the sitemap — they are redirects,
+//     not content. §4c enforces that split instead of merely counting sitemap URLs.
 const seoPages = files.filter(f => /\.html$/.test(f.rel) && f.rel !== 'index.html' && f.rel !== '404.html');
 const seoIssues = [];
+const contentPages = []; // { rel, canonical }
+const aliasPages = []; // { rel, url, canonical, refreshTarget }
 for (const f of seoPages) {
   const t = read(f);
   const scripts = t.match(/<script\b[^>]*>/gi) || [];
-  const badScript = scripts.find(s => !/type=["']application\/ld\+json["']/i.test(s));
+  const badScript = scripts.find(s2 => !/type=["']application\/ld\+json["']/i.test(s2));
   if (badScript) seoIssues.push(`${f.rel}: <script> tag`);
   if (/\son[a-z]+\s*=\s*["']/gi.test(t)) seoIssues.push(`${f.rel}: inline event handler`);
   if (/<(?:script|img|iframe|source|video|audio)[^>]+src=["']https?:/i.test(t)) seoIssues.push(`${f.rel}: remote asset`);
   if (/<link[^>]+rel=["'](?:stylesheet|icon|preload|preconnect|dns-prefetch|modulepreload)["'][^>]+href=["'](?:https?:)?\/\//i.test(t) || /<link[^>]+href=["'](?:https?:)?\/\/[^>]+rel=["'](?:stylesheet|icon|preload|preconnect|dns-prefetch|modulepreload)["']/i.test(t)) seoIssues.push(`${f.rel}: remote asset`);
-  if (!/<link rel="canonical" href="https:\/\/radar\.revai\.dev\//.test(t)) seoIssues.push(`${f.rel}: canonical missing`);
+  const canonical = (t.match(/<link rel="canonical" href="(https:\/\/radar\.revai\.dev\/[^"]*)"/) || [])[1] || '';
+  if (!canonical) seoIssues.push(`${f.rel}: canonical missing`);
   if (!/<h1[\s>]/.test(t)) seoIssues.push(`${f.rel}: h1 missing`);
   const lds = [...t.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
   if (!lds.length) seoIssues.push(`${f.rel}: JSON-LD missing`);
   for (const m of lds) { try { JSON.parse(m[1]); } catch { seoIssues.push(`${f.rel}: invalid JSON-LD`); } }
+  const robots = ((t.match(/<meta name="robots" content="([^"]*)"/) || [])[1] || '').toLowerCase();
+  const refresh = (t.match(/<meta http-equiv="refresh" content="[^"]*?url=([^"]+)"/i) || [])[1] || '';
+  if (refresh) {
+    // Alias redirect: must be noindex (canonical already points at the real content page).
+    if (!/\bnoindex\b/.test(robots)) seoIssues.push(`${f.rel}: alias redirect is not noindex (robots="${robots || 'missing'}")`);
+    aliasPages.push({ rel: f.rel, url: 'https://radar.revai.dev/' + f.rel.replace(/index\.html$/, ''), canonical, refreshTarget: refresh });
+  } else {
+    if (/\bnoindex\b/.test(robots)) seoIssues.push(`${f.rel}: content page is noindex`);
+    contentPages.push({ rel: f.rel, canonical });
+  }
 }
-check('Generated SEO pages are script-free, self-hosted, canonical + JSON-LD', seoPages.length > 0 && seoIssues.length === 0, seoIssues.length ? seoIssues.slice(0, 5).join('; ') : `${seoPages.length} static page(s) clean`);
+check('Generated SEO pages are script-free, self-hosted, canonical + JSON-LD', seoPages.length > 0 && seoIssues.length === 0, seoIssues.length ? seoIssues.slice(0, 5).join('; ') : `${contentPages.length} content + ${aliasPages.length} alias redirect page(s) clean`);
 
-// 4c. Sitemap + robots reference
+// 4c. Sitemap + robots: every content page (by canonical) plus the homepage must be listed,
+// alias redirect URLs must NOT be listed, every alias target must exist, and no sitemap URL
+// may be broken or duplicated. (Previously this only required sitemap >= pages + 1, which
+// forced the alias redirects into the sitemap; the count is now exact for content + root.)
 const sitemapPath = path.join(DIST, 'sitemap.xml');
 const sitemapXml = fs.existsSync(sitemapPath) ? read({ path: sitemapPath }) : '';
 const sitemapLocs = [...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+const sitemapSet = new Set(sitemapLocs);
 const robotsTxt = fs.existsSync(path.join(DIST, 'robots.txt')) ? read({ path: path.join(DIST, 'robots.txt') }) : '';
-const missingInSitemap = sitemapLocs.filter(u => { try { const p = new URL(u).pathname; const rel = p === '/' ? 'index.html' : p.replace(/^\//, ''); return !fs.existsSync(path.join(DIST, rel)); } catch { return true; } });
-check('sitemap.xml lists existing pages and robots.txt points to it', sitemapLocs.length >= seoPages.length + 1 && missingInSitemap.length === 0 && robotsTxt.includes('Sitemap: https://radar.revai.dev/sitemap.xml'), `${sitemapLocs.length} URLs, ${missingInSitemap.length} broken`);
+const missingInSitemap = sitemapLocs.filter(u => { try { const p2 = new URL(u).pathname; const rel = p2 === '/' ? 'index.html' : p2.replace(/^\//, '').replace(/\/$/, '/index.html'); return !fs.existsSync(path.join(DIST, rel)); } catch { return true; } });
+const contentMissingFromSitemap = contentPages.filter(p2 => p2.canonical && !sitemapSet.has(p2.canonical));
+const aliasesInSitemap = aliasPages.filter(a => sitemapSet.has(a.url));
+const aliasTargetMissing = aliasPages.filter(a => {
+  const target = a.refreshTarget.split('#')[0].split('?')[0];
+  const rel = target.startsWith('/')
+    ? target.replace(/^\//, '')
+    : path.posix.normalize(path.posix.join(path.posix.dirname(a.rel), target));
+  return !rel || rel.startsWith('..') || !fs.existsSync(path.join(DIST, rel));
+});
+const sitemapIssues = [
+  ...contentMissingFromSitemap.map(p2 => `content page not in sitemap: ${p2.rel}`),
+  ...aliasesInSitemap.map(a => `alias redirect in sitemap: ${a.url}`),
+  ...aliasTargetMissing.map(a => `alias target missing: ${a.rel} -> ${a.refreshTarget}`),
+  ...(sitemapSet.size !== sitemapLocs.length ? ['duplicate sitemap URLs'] : []),
+  ...(sitemapLocs.length !== contentPages.length + 1 ? [`sitemap has ${sitemapLocs.length} URLs, expected ${contentPages.length} content + 1 homepage`] : []),
+  ...(!sitemapSet.has('https://radar.revai.dev/') ? ['homepage not in sitemap'] : []),
+];
+check('sitemap.xml lists content pages + homepage, excludes alias redirects, robots.txt points to it',
+  sitemapIssues.length === 0 && missingInSitemap.length === 0 && robotsTxt.includes('Sitemap: https://radar.revai.dev/sitemap.xml'),
+  sitemapIssues.length ? sitemapIssues.slice(0, 5).join('; ') : `${sitemapLocs.length} URLs (${contentPages.length} content + homepage), ${aliasPages.length} alias redirect(s) excluded, ${missingInSitemap.length} broken`);
 
 // 5. External links opened in a new tab use rel noopener (affiliate links may add "sponsored" before it;
 //    dynamic rel attributes come from extRel(), which always returns a noopener value)

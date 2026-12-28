@@ -57,6 +57,31 @@ const AA_LABELS = {
   openness: 'Openness Index',
 };
 const VARIANT_LABEL = { standard: 'Standard', batch: 'Batch', free: 'Free tier', tee: 'TEE' };
+// Human names for every caps flag in the data model (mirrors CAP_LABEL in
+// scripts/newsletter-digest.mjs, extended to the flags the digest does not list).
+// Change-feed details are built server-side with raw keys, so they are humanised at render.
+const CAP_LABEL = {
+  textIn: 'Text input', imageIn: 'Image input', pdfIn: 'PDF input', audioIn: 'Audio input',
+  videoIn: 'Video input', textOut: 'Text output', imageOut: 'Image output',
+  audioOut: 'Audio output', videoOut: 'Video output', reasoning: 'Reasoning',
+  tools: 'Tool calling', structured: 'Structured output', webSearch: 'Web search',
+  caching: 'Prompt caching', openWeights: 'Open weights',
+};
+function humaniseChangeDetail(detail) {
+  let s = String(detail || '');
+  // "New capability flags: pdfIn, videoIn / structured" -> "New capabilities: PDF input, Video input, Structured output"
+  s = s.replace(/New capability flags?:\s*(.+)$/i, (whole, list) => {
+    const names = list.split(/\s*(?:,|\/)\s*/).filter(Boolean).map(k => CAP_LABEL[k] || k);
+    return names.length ? `New capabilities: ${names.join(', ')}` : whole;
+  });
+  // "pdfIn: false → true" / "pdfIn false -> true" -> "PDF input: No → Yes"
+  s = s.replace(/\b([A-Za-z][A-Za-z0-9]*)\s*:?\s*(true|false)\s*(?:→|->)\s*(true|false)\b/g, (whole, key, from, to) => {
+    if (!Object.prototype.hasOwnProperty.call(CAP_LABEL, key)) return whole;
+    const yn = v => (v === 'true' ? 'Yes' : 'No');
+    return `${CAP_LABEL[key]}: ${yn(from)} → ${yn(to)}`;
+  });
+  return s;
+}
 
 const state = {
   meta: null,
@@ -90,6 +115,7 @@ const state = {
 let railEl = null;
 let railBound = false;
 let loadSeq = 0;
+let pendingDeepLink = null; // { kind: 'model'|'platform', id } from the initial #model=/#platform= hash; consumed once after the first successful data load
 let searchTimer = null;
 let platSearchTimer = null;
 let resizeTimer = null;
@@ -177,10 +203,81 @@ function fmtCutoff(v) {
   if (/^\d{4}-\d{2}$/.test(s)) return `${MONTHS[mi]} ${m[1]}`;
   return fmtDate(s);
 }
+// Snapshot/sync timestamps are instants, so they render in the viewer's timezone with an
+// explicit UTC offset — never a UTC date paired with a local time, and never a bare "local".
+function tzOffsetLabel(d) {
+  try {
+    const part = new Intl.DateTimeFormat('en-GB', { timeZoneName: 'shortOffset' })
+      .formatToParts(d).find(p => p.type === 'timeZoneName');
+    if (part) return part.value.replace(/^GMT/, 'UTC').replace(/^UTC\+0(?::00)?$/, 'UTC');
+  } catch { /* fall through to the manual offset below */ }
+  const mins = -d.getTimezoneOffset();
+  if (!mins) return 'UTC';
+  const sign = mins < 0 ? '-' : '+';
+  const abs = Math.abs(mins);
+  return `UTC${sign}${Math.floor(abs / 60)}${abs % 60 ? ':' + String(abs % 60).padStart(2, '0') : ''}`;
+}
 function fmtTimeLocal(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' local';
+  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' ' + tzOffsetLabel(d);
+}
+function fmtDateTimeLocal(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} · ${fmtTimeLocal(iso)}`;
+}
+// Stated cadence for the mode actually serving the page: the static build stamps
+// snapshotIntervalMinutes into config.js (BUILD_INTERVAL_MINUTES, default 30) and mirrors it
+// into snapshot meta; the local server reports its own REFRESH_MINUTES via meta.
+function refreshIntervalMinutes(meta = state.meta) {
+  const candidates = STATIC
+    ? [CFG.snapshotIntervalMinutes, meta && meta.refreshMinutes, meta && meta.build && meta.build.intervalMinutes, 30]
+    : [meta && meta.refreshMinutes, 5];
+  for (const c of candidates) {
+    const n = Number(c);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return STATIC ? 30 : 5;
+}
+// Stale = older than 1.5x the stated interval. At exactly 1x a healthy static deploy is
+// routinely mid-flight (cron offset at :07/:37, GitHub delay, build + Pages deploy + CDN
+// cache), so warning then would flap every cycle; 1.5x (45 min static, 7.5 min local)
+// means a whole cycle was missed or badly delayed.
+const STALE_FACTOR = 1.5;
+// A fetchedAt slightly ahead of the browser clock is ordinary clock skew and is clamped to
+// age 0; beyond this, or when the timestamp is missing/unparseable, the snapshot's age is
+// unknowable, so it must warn as stale/unknown instead of looking eternally fresh.
+const FUTURE_SKEW_MINUTES = 5;
+function snapshotTimeIssue(meta = state.meta, now = Date.now()) {
+  if (!meta) return null; // nothing loaded yet: boot/offline states cover this, not staleness
+  const t = Date.parse(meta.fetchedAt);
+  if (!Number.isFinite(t)) return 'unknown';
+  if (t - now > FUTURE_SKEW_MINUTES * 60000) return 'future';
+  return null;
+}
+function snapshotAgeMinutes(meta = state.meta, now = Date.now()) {
+  const t = meta ? Date.parse(meta.fetchedAt) : NaN;
+  if (!Number.isFinite(t)) return null;
+  const age = (now - t) / 60000;
+  return age < 0 && age >= -FUTURE_SKEW_MINUTES ? 0 : age; // clamp tiny future skew only
+}
+function isSnapshotStale(meta = state.meta, now = Date.now()) {
+  if (!meta) return false;
+  if (snapshotTimeIssue(meta, now)) return true;
+  const age = snapshotAgeMinutes(meta, now);
+  return age !== null && age > refreshIntervalMinutes(meta) * STALE_FACTOR;
+}
+function fmtAge(agoSeconds) {
+  if (agoSeconds < 60) return `${agoSeconds}s`;
+  const mins = Math.round(agoSeconds / 60);
+  if (mins < 120) return `${mins}m`;
+  return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
+}
+function updateHeroRefreshClaim() {
+  const verb = $('#heroRefreshVerb'), num = $('#heroRefreshMin');
+  if (verb) verb.textContent = STATIC ? 'Rebuilt' : 'Refreshes';
+  if (num) num.textContent = String(refreshIntervalMinutes());
 }
 function relTime(iso) {
   const t = Date.parse(iso);
@@ -228,12 +325,12 @@ const EDITION_META = {
   free: {
     label: 'FREE TIER',
     badge: 'FREE TIER EDITION · ZERO-COST MODELS',
-    lede: 'Every zero-cost model and free-tier offer in the catalog — pricing variants, modalities, reasoning, context and the platforms that carry them — refreshed live. No key, no usage fees.',
+    lede: 'Every zero-cost model and free-tier offer in the catalog — pricing variants, modalities, reasoning, context and the platforms that carry them — {cadence}. No key, no usage fees.',
   },
   best: {
     label: 'BEST',
     badge: 'BEST MODELS EDITION · INTELLIGENCE LEADERS',
-    lede: 'The strongest measured models on the Artificial Analysis Intelligence Index — pricing, context, modalities, reasoning, benchmarks and the platforms that serve them — refreshed live.',
+    lede: 'The strongest measured models on the Artificial Analysis Intelligence Index — pricing, context, modalities, reasoning, benchmarks and the platforms that serve them — {cadence}.',
   },
 };
 function loadEdition() {
@@ -267,6 +364,12 @@ function editionScope() {
   return state.models.filter(isFreeModel);
 }
 function editionMeta() { return EDITION_META[state.edition] || EDITION_META.all; }
+// FREE/BEST ledes carry a {cadence} placeholder so the stated interval always matches the
+// mode actually serving the page (static rebuild vs local refresh, at its real interval).
+function editionLede() {
+  const cadence = `${STATIC ? 'rebuilt' : 'refreshed'} every ${refreshIntervalMinutes()} minutes`;
+  return editionMeta().lede.replace('{cadence}', cadence);
+}
 
 // ---------------------------------------------------------------------------
 // Toasts
@@ -381,7 +484,7 @@ function updateEditionUI() {
   const badge = $('#heroEdition');
   if (badge) badge.textContent = editionMeta().badge;
   const lede = $('#heroLede');
-  if (lede) lede.textContent = editionMeta().lede;
+  if (lede) lede.textContent = editionLede();
   document.body.dataset.edition = ed;
   document.title = ed === 'best' ? 'Model Radar — Best Models' : (ed === 'free' ? 'Model Radar — Free Tier' : 'Model Radar — Live AI Model Intelligence');
 }
@@ -404,7 +507,7 @@ function setEdition(e) {
   state.shown = PAGE_SIZE_MODELS;
   state.plat.shown = PAGE_SIZE_PLATFORMS;
   renderCurrentView();
-  const n = filteredModels().length;
+  const n = editionScope().length; // "in scope" = edition scope; active filters must not shrink the claim
   toast(`${ico('bolt')} <b>${editionMeta().label} edition active</b> — ${fmtInt(n)} model${n === 1 ? '' : 's'} in scope.`);
 }
 
@@ -649,6 +752,11 @@ async function loadData(opts = {}) {
   state.platformById = new Map(state.platforms.map(p => [p.id, p]));
   state.refreshing = Boolean(state.meta.refreshing);
   state.selected = state.selected.filter(id => state.modelById.has(id));
+  // Snapshot swap can delete the model/platform whose dossier is open: remember that, so the
+  // drawer DOM, scroll-lock and deep-link hash are reset together below instead of orphaned.
+  const drawerVanished = Boolean(
+    (state.detail && !state.modelById.has(state.detail)) ||
+    (state.platformDetail && !state.platformById.has(state.platformDetail)));
   if (state.detail && !state.modelById.has(state.detail)) state.detail = null;
   if (state.platformDetail && !state.platformById.has(state.platformDetail)) state.platformDetail = null;
 
@@ -669,8 +777,21 @@ async function loadData(opts = {}) {
     }
   }
 
+  updateEditionUI(); // meta/config interval is known now: refresh lede cadence + hero claim
+  updateHeroRefreshClaim();
   renderCurrentView();
-  if (state.detail || state.platformDetail) renderDrawer({ restoreScroll: state.drawerScroll || 0 });
+  if (drawerVanished) {
+    closeDrawer({ fromHash: true }); // clears drawer DOM + no-scroll; fromHash stops it pushing
+    // Replace (not push) the dead deep link: a swap is not user navigation, and a pushed
+    // #<view> would leave Back pointing at the vanished dossier, re-toasting "not found".
+    // replaceState fires no hashchange, so there is no toast loop.
+    if (parseDeepLink()) replaceHash('#' + state.view);
+  } else if (state.detail || state.platformDetail) renderDrawer({ restoreScroll: state.drawerScroll || 0 });
+  if (pendingDeepLink) {
+    const link = pendingDeepLink;
+    pendingDeepLink = null; // consume exactly once, on the first successful load
+    openDeepLink(link, { fromHash: true });
+  }
   document.body.classList.remove('refetching');
   updateLivePill();
 }
@@ -714,6 +835,8 @@ async function pollStatus() {
       if (st.versionId && st.versionId !== state.meta.versionId) { await loadData({ live: true }); return; }
       state.meta = { ...state.meta, ...st, changes: state.meta.changes };
       state.refreshing = Boolean(st.refreshing);
+      updateEditionUI();
+      updateHeroRefreshClaim();
       updateLivePill();
     }
   } catch {
@@ -735,9 +858,9 @@ async function pollSnapshot(manual = false) {
     if (!state.booted) { snapshotPolling = false; return; }
     if (data.meta && data.meta.versionId && state.meta && data.meta.versionId !== state.meta.versionId) {
       await loadData({ live: true, info: { changeCount: 0, static: true } });
-      toast(`${ico('refresh')} <b>New snapshot loaded</b> — rebuilt ${esc(fmtShortDate(data.meta.fetchedAt))} · ${esc(fmtTimeLocal(data.meta.fetchedAt))} · ${fmtInt(data.meta.counts && data.meta.counts.models)} models`);
+      toast(`${ico('refresh')} <b>New snapshot loaded</b> — rebuilt ${esc(fmtDateTimeLocal(data.meta.fetchedAt))} · ${fmtInt(data.meta.counts && data.meta.counts.models)} models`);
     } else if (manual) {
-      toast(`${ico('check')} <b>Already up to date.</b> The public snapshot rebuilds automatically every ${fmtInt((state.meta && state.meta.refreshMinutes) || 30)} min.`);
+      toast(`${ico('check')} <b>Already up to date.</b> The public snapshot rebuilds automatically every ${fmtInt(refreshIntervalMinutes())} min.`);
     }
   } catch {
     state.pollOk = false;
@@ -801,12 +924,30 @@ async function manualRefresh() {
 
 function updateLivePill() {
   const pill = $('#livePill'), label = $('#liveLabel');
-  if (!pill) return;
+  if (!pill || !label) return;
   const live = STATIC ? state.pollOk : state.sseOk;
-  pill.classList.toggle('off', !live);
+  const stale = !state.refreshing && isSnapshotStale();
+  pill.classList.toggle('off', !live && !stale);
+  pill.classList.toggle('stale', stale);
   pill.classList.toggle('busy', Boolean(state.refreshing));
-  label.textContent = state.refreshing ? 'SYNCING' : (live ? 'LIVE' : (state.pollOk ? 'POLLING' : 'OFFLINE'));
-  pill.title = STATIC ? 'Static public snapshot — checks for a newly rebuilt snapshot automatically' : 'Live connection to the local radar server';
+  label.textContent = state.refreshing ? 'SYNCING' : stale ? 'STALE' : (live ? 'LIVE' : (state.pollOk ? 'POLLING' : 'OFFLINE'));
+  if (stale) {
+    const interval = refreshIntervalMinutes();
+    const issue = snapshotTimeIssue();
+    if (issue) {
+      pill.title = issue === 'future'
+        ? 'Snapshot timestamp is in the future, so its age cannot be trusted. Showing the last good data.'
+        : 'Snapshot timestamp is missing or unreadable, so its age cannot be verified. Showing the last good data.';
+      pill.setAttribute('aria-label', 'Stale data: snapshot timestamp ' + (issue === 'future' ? 'is in the future' : 'is unknown'));
+    } else {
+      const age = Math.round(snapshotAgeMinutes());
+      pill.title = `Snapshot is ${age} min old — older than the usual ${interval} min ${STATIC ? 'rebuild' : 'refresh'} interval. Showing the last good data; ${STATIC ? 'a new build should replace it automatically' : 'the server keeps retrying'}.`;
+      pill.setAttribute('aria-label', `Stale data: synced ${age} minutes ago, usual ${STATIC ? 'rebuild' : 'refresh'} interval ${interval} minutes`);
+    }
+  } else {
+    pill.title = STATIC ? 'Static public snapshot — checks for a newly rebuilt snapshot automatically' : 'Live connection to the local radar server';
+    pill.removeAttribute('aria-label');
+  }
 }
 
 function tick() {
@@ -814,18 +955,28 @@ function tick() {
   const meta = state.meta;
   if (!meta || !state.receivedAt) return;
   const now = Date.now();
+  const stale = !state.refreshing && isSnapshotStale(meta, now);
+  updateLivePill(); // re-evaluated every second, so the STALE warning appears as the snapshot ages
   if (syncLabel) {
     if (state.refreshing) syncLabel.textContent = 'checking…';
+    else if (snapshotTimeIssue(meta, now) === 'unknown') syncLabel.textContent = 'sync time unknown';
+    else if (snapshotTimeIssue(meta, now) === 'future') syncLabel.textContent = 'timestamp in future';
     else {
-      const ago = Math.max(0, Math.round((now - (Date.parse(meta.fetchedAt) || now)) / 1000));
-      syncLabel.textContent = ago < 60 ? `synced ${ago}s ago` : `synced ${Math.round(ago / 60)}m ago`;
+      const ago = Math.max(0, Math.round((now - Date.parse(meta.fetchedAt)) / 1000));
+      syncLabel.textContent = `synced ${fmtAge(ago)} ago`;
     }
   }
   const next = $('#heroNext');
   if (next) {
+    next.classList.toggle('stale-note', stale);
     if (state.refreshing) next.textContent = STATIC ? 'Checking for a newer snapshot…' : 'Syncing fresh data…';
-    else if (STATIC) {
-      next.textContent = `Public snapshot · rebuilt every ${fmtInt(meta.refreshMinutes || 30)} min`;
+    else if (stale) {
+      const issue = snapshotTimeIssue(meta, now);
+      next.textContent = issue
+        ? `Snapshot timestamp ${issue === 'future' ? 'in the future' : 'unknown'} · usually ${STATIC ? 'rebuilt' : 'refreshed'} every ${fmtInt(refreshIntervalMinutes(meta))} min`
+        : `Snapshot overdue · usually ${STATIC ? 'rebuilt' : 'refreshed'} every ${fmtInt(refreshIntervalMinutes(meta))} min`;
+    } else if (STATIC) {
+      next.textContent = `Public snapshot · rebuilt every ${fmtInt(refreshIntervalMinutes(meta))} min`;
     } else {
       const nextAt = typeof meta.nextRefreshAt === 'number' ? meta.nextRefreshAt : Date.parse(meta.nextRefreshAt);
       const remain = Math.max(0, Math.round(((nextAt || now) - now) / 1000));
@@ -842,8 +993,69 @@ function parseHash() {
   return VIEWS.includes(h) ? h : 'overview';
 }
 
+// Dossier deep links: #model=<encodeURIComponent(id)> and #platform=<encodeURIComponent(id)>.
+// Opening a dossier pushes that hash; closing restores #<state.view>, so Back/Forward reopen/close it.
+function parseDeepLink() {
+  const h = (location.hash || '').replace(/^#/, '').split('?')[0];
+  const m = /^(model|platform)=(.+)$/.exec(h);
+  if (!m) return null;
+  let id = m[2];
+  try { id = decodeURIComponent(id); } catch { /* keep the raw id; the lookup below will miss and toast */ }
+  return id ? { kind: m[1], id } : null;
+}
+
+function pushHash(hash) {
+  if (location.hash === hash) return;
+  try { history.pushState(null, '', hash); } catch { location.hash = hash.slice(1); }
+}
+
+function replaceHash(hash) {
+  if (location.hash === hash) return;
+  try { history.replaceState(null, '', hash); } catch { location.hash = hash.slice(1); }
+}
+
+// Lookup is over the full catalogue (state.modelById/platformById), never the edition scope.
+function openDeepLink(link, opts = {}) {
+  const targetView = link.kind === 'platform' ? 'platforms' : 'models';
+  const found = link.kind === 'model' ? Boolean(byId(link.id)) : state.platformById.has(link.id);
+  if (found) {
+    // A deep link lands over its own catalogue view (platform dossier over Platforms, model
+    // dossier over Models), so closing it returns there. Switch the underlying view directly
+    // rather than via setView(), whose closeDrawer() would push #<view> over the deep link.
+    if (opts.fromHash && state.view !== targetView) {
+      state.view = targetView;
+      for (const v of VIEWS) { const el = document.getElementById('view-' + v); if (el) el.hidden = v !== targetView; }
+      updateNav();
+      window.scrollTo(0, 0);
+      renderCurrentView();
+    }
+    if (link.kind === 'model') { if (state.detail !== link.id) openModel(link.id, { fromHash: opts.fromHash }); }
+    else if (state.platformDetail !== link.id) openPlatform(link.id, { fromHash: opts.fromHash });
+    return true;
+  }
+  toast(`${ico('info')} <b>${link.kind === 'model' ? 'Model' : 'Platform'} not found:</b> ${esc(link.id)} — showing the catalogue.`);
+  replaceHash('#' + targetView); // replace before setView so its closeDrawer() sees a view hash, not a deep link
+  if (state.view !== targetView) setView(targetView, { fromHash: true });
+  else if (state.detail || state.platformDetail) closeDrawer({ fromHash: true, restoreFocus: false });
+  return false;
+}
+
+function handleHashChange() {
+  const link = parseDeepLink();
+  if (link) {
+    if (!state.booted) { pendingDeepLink = link; return; }
+    openDeepLink(link, { fromHash: true });
+    return;
+  }
+  pendingDeepLink = null; // navigated to a plain view before boot: the deep link no longer applies
+  const v = parseHash();
+  if (state.detail || state.platformDetail) closeDrawer({ fromHash: true, restoreFocus: false });
+  if (v !== state.view) setView(v, { fromHash: true });
+}
+
 function setView(view, opts = {}) {
   if (!VIEWS.includes(view)) view = 'overview';
+  pendingDeepLink = null; // explicit navigation cancels a not-yet-consumed deep link
   state.view = view;
   for (const v of VIEWS) { const el = document.getElementById('view-' + v); if (el) el.hidden = v !== view; }
   if (!opts.fromHash && location.hash !== '#' + view) {
@@ -923,7 +1135,7 @@ function renderHero() {
     setStat(2, isBest ? 'Labs ranked' : 'Free offers', fmtInt(isBest ? labs : freeVariants));
     setStat(4, isBest ? 'Median Intel' : 'Labs with free', isBest ? (medIntel === null ? '—' : String(Math.round(medIntel))) : fmtInt(freeLabs));
   }
-  $('#heroRefreshMin').textContent = String(meta.refreshMinutes || 5);
+  updateHeroRefreshClaim();
   const srcOk = ['openrouter', 'modelsdev'].filter(k => meta.sources && meta.sources[k] && meta.sources[k].ok).length;
   $('#heroSourceCount').textContent = String(srcOk);
   const delta = $('#heroDelta');
@@ -931,7 +1143,7 @@ function renderHero() {
   const vid = meta.versionId || '';
   const vparts = vid.split('#');
   $('#consoleVersion').textContent = vparts[1] ? `SYNC #${vparts[1]}` : 'SYNC —';
-  $('#heroFetched').textContent = meta.fetchedAt ? `${STATIC ? 'Snapshot built' : 'Last sync'} ${fmtDate(meta.fetchedAt)} · ${fmtTimeLocal(meta.fetchedAt)}` : 'Awaiting first sync…';
+  $('#heroFetched').textContent = Number.isFinite(Date.parse(meta.fetchedAt)) ? `${STATIC ? 'Snapshot built' : 'Last sync'} ${fmtDateTimeLocal(meta.fetchedAt)}` : 'Snapshot time unknown';
   updateLivePill();
 }
 
@@ -964,7 +1176,20 @@ function renderKpis(slice) {
   const mm = slice.filter(m => m.caps.imageIn || m.caps.pdfIn || m.caps.audioIn || m.caps.videoIn).length;
   const paidInputs = slice.filter(m => typeof m.pricing.input === 'number' && m.pricing.input > 0).map(m => m.pricing.input);
   const med = medianArr(paidInputs);
-  const freeCount = slice.filter(m => m.pricing.free).length;
+  // Disjoint price buckets, classified once per model so they always sum to the slice:
+  // paid (fixed input price > $0) + free ($0 base) + variable/other (null/variable or
+  // per-request-only pricing, excluded from the median).
+  let paidCount = 0, freeCount = 0, otherCount = 0;
+  for (const m of slice) {
+    if (typeof m.pricing.input === 'number' && m.pricing.input > 0) paidCount++;
+    else if (m.pricing.free) freeCount++;
+    else otherCount++;
+  }
+  const priceCaption = suffix => [
+    paidCount ? `${fmtInt(paidCount)} paid` : '',
+    freeCount ? `${fmtInt(freeCount)} free` : '',
+    otherCount ? `${fmtInt(otherCount)} variable/other` : '',
+  ].filter(Boolean).join(' · ') + suffix;
   const freeVarCount = slice.reduce((s, m) => s + freeVariantCount(m), 0);
   const scored = slice.filter(m => intelOf(m) !== null);
   const avgIntel = scored.length ? scored.reduce((s, m) => s + intelOf(m), 0) / scored.length : null;
@@ -977,20 +1202,20 @@ function renderKpis(slice) {
     kpiHtml('bolt', 'Listed this month', fmtInt(monthListed), `${monthLabel} · OpenRouter listings`),
     kpiHtml('spark', 'Reasoning-capable', `${pct(reason, n)}<small>%</small>`, `${fmtInt(reason)} of ${fmtInt(n)} models`),
     kpiHtml('image', 'Multimodal input', `${pct(mm, n)}<small>%</small>`, `${fmtInt(mm)} accept image, PDF, audio or video`),
-    kpiHtml('database', 'Median input price', medianText, med === null ? 'No paid pricing in this slice' : `${fmtInt(paidInputs.length)} paid · ${fmtInt(freeCount)} free models`),
+    kpiHtml('database', 'Median input price', medianText, med === null ? 'No paid pricing in this slice' : priceCaption(' models')),
   ].join('') : isBest ? [
     kpiHtml('layers', 'Top-rated models in scope', fmtInt(n), `of ${fmtInt(total)} tracked · ${labs.size} labs`),
     kpiHtml('star', 'Average AA Intelligence', avgIntel === null ? '—' : String(Math.round(avgIntel)), `${fmtInt(scored.length)} scored · top ${top ? esc(top.name) : '—'}`),
     kpiHtml('spark', 'Reasoning-capable', `${pct(reason, n)}<small>%</small>`, `${fmtInt(reason)} of ${fmtInt(n)} models`),
     kpiHtml('image', 'Multimodal input', `${pct(mm, n)}<small>%</small>`, `${fmtInt(mm)} accept image, PDF, audio or video`),
-    kpiHtml('database', 'Median input price', medianText, med === null ? 'No paid pricing in this slice' : `${fmtInt(paidInputs.length)} paid · ${fmtInt(freeCount)} free`),
+    kpiHtml('database', 'Median input price', medianText, med === null ? 'No paid pricing in this slice' : priceCaption('')),
     kpiHtml('bolt', 'Listed this month', fmtInt(monthListed), `${monthLabel} · OpenRouter listings`),
   ].join('') : [
     kpiHtml('layers', 'Free-tier models in scope', fmtInt(n), `of ${fmtInt(total)} tracked · ${labs.size} labs`),
     kpiHtml('unlock', 'Free offers', fmtInt(freeVarCount), `${fmtInt(freeCount)} base free models · ${fmtInt(freeVarCount)} free-tier variants`),
     kpiHtml('spark', 'Reasoning-capable', `${pct(reason, n)}<small>%</small>`, `${fmtInt(reason)} of ${fmtInt(n)} models`),
     kpiHtml('image', 'Multimodal input', `${pct(mm, n)}<small>%</small>`, `${fmtInt(mm)} accept image, PDF, audio or video`),
-    kpiHtml('database', 'Median input price', medianText, med === null ? 'Every model in scope is free' : `${fmtInt(paidInputs.length)} paid · ${fmtInt(freeCount)} free`),
+    kpiHtml('database', 'Median input price', medianText, med === null ? 'Every model in scope is free' : priceCaption('')),
     kpiHtml('bolt', 'Listed this month', fmtInt(monthListed), `${monthLabel} · OpenRouter listings`),
   ].join('');
   const scopeNote = $('#chartsScopeNote');
@@ -1169,7 +1394,7 @@ function renderLower(slice) {
         const inner = `<span class="feed-badge ${escAttr(c.type)}">${ico(meta[1])} ${meta[0]}</span>
           <span class="feed-body">
             <span class="feed-line"><b>${esc(c.name || 'Catalog')}</b>${c.companyName && c.companyName !== 'Platform' ? `<span class="cmp-muted">· ${esc(c.companyName)}</span>` : ''}</span>
-            <span class="feed-detail">${esc(c.detail || '')}</span>
+            <span class="feed-detail">${esc(humaniseChangeDetail(c.detail))}</span>
           </span>
           <span class="feed-time">${esc(relTime(c.at))}</span>`;
         return clickable
@@ -1596,8 +1821,8 @@ function cmpCapacitySection(cols) {
 
 function cmpModalitySection(cols) {
   return [cmpSection('Supported modalities', cols, [
-    cmpTextRow('Inputs', 'accepted content types', cols, m => m.inputs.length ? `<div class="chip-list" style="gap:4px">${m.inputs.map(modChipHtml).join('')}</div>` : '<span class="cmp-muted">Not listed</span>'),
-    cmpTextRow('Outputs', 'generated content types', cols, m => m.outputs.length ? `<div class="chip-list" style="gap:4px">${m.outputs.map(modChipHtml).join('')}</div>` : '<span class="cmp-muted">Not listed</span>'),
+    cmpTextRow('Inputs', 'accepted content types', cols, m => m.inputs.length ? `<div class="chip-list" style="gap:4px">${m.inputs.map(modChipHtml).join(' ')}</div>` : '<span class="cmp-muted">Not listed</span>'),
+    cmpTextRow('Outputs', 'generated content types', cols, m => m.outputs.length ? `<div class="chip-list" style="gap:4px">${m.outputs.map(modChipHtml).join(' ')}</div>` : '<span class="cmp-muted">Not listed</span>'),
   ])];
 }
 
@@ -1649,6 +1874,13 @@ function cmpBenchmarkSection(cols) {
   return [cmpSection('Benchmarks', cols, rows)];
 }
 
+// OpenRouter reports 'Other'/'Router' (or nothing) when it does not name a tokenizer family;
+// that carries no information, so the field is hidden rather than shown empty.
+function tokenizerLabel(m) {
+  const t = String((m && m.tokenizer) || '').trim();
+  return (t && t !== '—' && !['other', 'router'].includes(t.toLowerCase())) ? t : null;
+}
+
 function cmpAccessSection(cols) {
   const rows = [
     cmpTextRow('Platforms offering it', 'matched via models.dev', cols, m => {
@@ -1657,8 +1889,8 @@ function cmpAccessSection(cols) {
       const names = ids.map(id => state.platformById.get(id)).filter(Boolean).slice(0, 4).map(p => p.name);
       return `<div class="cmp-big">${ids.length}<small>platform${ids.length === 1 ? '' : 's'}</small></div><div class="cmp-muted" style="margin-top:4px;white-space:normal">${esc(names.join(', '))}${ids.length > names.length ? ` +${ids.length - names.length} more` : ''}</div>`;
     }),
-    cmpTextRow('API endpoints', 'wire formats offered', cols, m => m.endpoints.length ? `<div class="chip-list" style="gap:4px">${m.endpoints.map(e => `<span class="chip">${esc(e)}</span>`).join('')}</div>` : '<span class="cmp-muted">Not listed</span>'),
-    cmpTextRow('Tokenizer', 'as reported by OpenRouter', cols, m => esc(m.tokenizer || '—')),
+    cmpTextRow('API endpoints', 'wire formats offered', cols, m => m.endpoints.length ? `<div class="chip-list" style="gap:4px">${m.endpoints.map(e => `<span class="chip">${esc(e)}</span>`).join(' ')}</div>` : '<span class="cmp-muted">Not listed</span>'),
+    ...(cols.some(m => tokenizerLabel(m)) ? [cmpTextRow('Tokenizer', 'as reported by OpenRouter', cols, m => esc(tokenizerLabel(m) || '—'))] : []),
     cmpBoolRow('Provider moderation', 'filtering flagged by OpenRouter', cols, m => m.moderated),
   ];
   return [cmpSection('Access & metadata', cols, rows)];
@@ -1717,7 +1949,7 @@ function saveDrawerScroll() {
   return el ? el.scrollTop : 0;
 }
 
-function openModel(id) {
+function openModel(id, opts = {}) {
   if (!byId(id)) return;
   state.lastFocus = document.activeElement;
   state.detail = id;
@@ -1725,9 +1957,10 @@ function openModel(id) {
   state.drawerPlatAll = false;
   state.drawerScroll = 0;
   renderDrawer({ focus: true });
+  if (!opts.fromHash) pushHash('#model=' + encodeURIComponent(id));
 }
 
-function openPlatform(id) {
+function openPlatform(id, opts = {}) {
   if (!state.platformById.has(id)) return;
   state.lastFocus = document.activeElement;
   state.platformDetail = id;
@@ -1735,15 +1968,21 @@ function openPlatform(id) {
   state.drawerPlatAll = false;
   state.drawerScroll = 0;
   renderDrawer({ focus: true });
+  if (!opts.fromHash) pushHash('#platform=' + encodeURIComponent(id));
 }
 
 function closeDrawer(opts = {}) {
+  const wasOpen = Boolean(state.detail || state.platformDetail);
   state.detail = null;
   state.platformDetail = null;
   state.drawerScroll = 0;
   const root = $('#drawerRoot');
   if (root) root.innerHTML = '';
   document.body.classList.remove('no-scroll');
+  // Restore the view hash only when this close owns the URL: a deep-link hash is still showing and the
+  // close did not come from Back/Forward. setView() pushes #<view> before calling closeDrawer(), so the
+  // parseDeepLink() guard keeps that path from pushing a second, wrong entry (no hash loops).
+  if (wasOpen && !opts.fromHash && parseDeepLink()) pushHash('#' + state.view);
   if (opts.restoreFocus !== false && state.lastFocus && typeof state.lastFocus.focus === 'function') {
     try { state.lastFocus.focus({ preventScroll: true }); } catch { /* ignore */ }
   }
@@ -1861,9 +2100,9 @@ function modelDrawerHtml(m) {
     ['Context / max output', `${esc(fmtContextFull(m.context))} / ${esc(fmtContextFull(m.maxOutput))}`],
     ['Open weights', m.openWeights ? 'Yes' : 'No'],
     ['Provider moderation', m.moderated ? 'Flagged / moderated by OpenRouter' : 'Not flagged'],
-    ['Tokenizer', esc(m.tokenizer || '—')],
     ['Catalog source', m.source === 'openrouter+models.dev' ? 'OpenRouter + models.dev' : 'OpenRouter'],
   ];
+  if (tokenizerLabel(m)) facts.push(['Tokenizer', esc(tokenizerLabel(m))]);
   if (m.huggingFaceId && hfUrl) facts.push(['Hugging Face', `<a href="${escAttr(hfUrl)}" target="_blank" rel="noopener noreferrer">${esc(m.huggingFaceId)}</a>`]);
   if (m.aliases.length) facts.push(['Latest-pointing aliases', m.aliases.map(esc).join(', ')]);
   facts.push(['Canonical ID', `<code style="font-family:var(--font-mono);font-size:11px">${esc(m.id)}</code>`]);
@@ -1877,7 +2116,7 @@ function modelDrawerHtml(m) {
   let reasonNote;
   if (m.reasoning.supported) {
     const bits = [`<b>${m.reasoning.mandatory ? 'Always on' : 'Can be toggled off'}</b>`];
-    if (m.reasoning.efforts.length) bits.push('Effort levels: ' + m.reasoning.efforts.map(e => `<span class="chip muted" style="height:22px;font-family:var(--font-mono);font-size:10.5px">${esc(e)}</span>`).join(' '));
+    if (m.reasoning.efforts.length) bits.push('Effort levels: <span class="chip-list" style="display:inline-flex;vertical-align:middle;gap:4px">' + m.reasoning.efforts.map(e => `<span class="chip muted" style="height:22px;font-family:var(--font-mono);font-size:10.5px">${esc(e)}</span>`).join(' ') + '</span>');
     if (m.reasoning.defaultEffort) bits.push(`Default effort: <b>${esc(m.reasoning.defaultEffort)}</b>`);
     reasonNote = `<div class="d-note">Reasoning mode: ${bits.join(' · ')}</div>`;
   } else {
@@ -1939,8 +2178,8 @@ function modelDrawerHtml(m) {
 
     <div class="d-section">
       <h3 class="d-section-title">Modalities</h3>
-      <div class="d-mod-row"><span class="lbl">Input</span><div class="chip-list">${m.inputs.map(modChipHtml).join('') || '<span class="cmp-muted">None listed</span>'}</div></div>
-      <div class="d-mod-row"><span class="lbl">Output</span><div class="chip-list">${m.outputs.map(modChipHtml).join('') || '<span class="cmp-muted">None listed</span>'}</div></div>
+      <div class="d-mod-row"><span class="lbl">Input</span><div class="chip-list">${m.inputs.map(modChipHtml).join(' ') || '<span class="cmp-muted">None listed</span>'}</div></div>
+      <div class="d-mod-row"><span class="lbl">Output</span><div class="chip-list">${m.outputs.map(modChipHtml).join(' ') || '<span class="cmp-muted">None listed</span>'}</div></div>
     </div>
 
     <div class="d-section">
@@ -1968,8 +2207,8 @@ function modelDrawerHtml(m) {
 
     <div class="d-section">
       <h3 class="d-section-title">API &amp; parameters</h3>
-      <div class="d-mod-row"><span class="lbl">Endpoints</span><div class="chip-list">${m.endpoints.length ? m.endpoints.map(e => `<span class="chip">${esc(e)}</span>`).join('') : '<span class="cmp-muted">None listed</span>'}</div></div>
-      <div class="d-mod-row" style="align-items:flex-start"><span class="lbl">Parameters</span><div class="chip-list">${m.params.length ? m.params.map(p => `<span class="chip" style="font-family:var(--font-mono);font-size:10.5px">${esc(p)}</span>`).join('') : '<span class="cmp-muted">None listed</span>'}</div></div>
+      <div class="d-mod-row"><span class="lbl">Endpoints</span><div class="chip-list">${m.endpoints.length ? m.endpoints.map(e => `<span class="chip">${esc(e)}</span>`).join(' ') : '<span class="cmp-muted">None listed</span>'}</div></div>
+      <div class="d-mod-row" style="align-items:flex-start"><span class="lbl">Parameters</span><div class="chip-list">${m.params.length ? m.params.map(p => `<span class="chip" style="font-family:var(--font-mono);font-size:10.5px">${esc(p)}</span>`).join(' ') : '<span class="cmp-muted">None listed</span>'}</div></div>
     </div>
 
     <div class="d-section">
@@ -2257,17 +2496,17 @@ function renderSourcesView() {
     }),
     STATIC ? sourceCard({
       name: 'Static build & rebuild pipeline', role: 'Snapshot delivered as static JSON', badge: 'Static build', neutral: true, color: '#fbbf24',
-      desc: `This public copy is a static website with no server and no API keys. A scheduled build re-fetches OpenRouter and models.dev every <b>${fmtInt(meta.refreshMinutes || 30)} minutes</b>, normalises the catalog, publishes a new <code>data/snapshot.json</code>, and open tabs hot-swap to it automatically.`,
+      desc: `This public copy is a static website with no server and no API keys. A scheduled build re-fetches OpenRouter and models.dev every <b>${fmtInt(refreshIntervalMinutes(meta))} minutes</b>, normalises the catalog, publishes a new <code>data/snapshot.json</code>, and open tabs hot-swap to it automatically.`,
       bullets: [
         `<code>data/snapshot.json</code> — the complete normalised snapshot (models, labs, platforms, changes) fetched by the browser.`,
         'The refresh button re-checks the snapshot URL; it loads a newer build if one exists and otherwise reports that you are up to date.',
-        'No cookies, no analytics, no accounts, no API keys. Compare selections are stored only in your browser (localStorage).',
+        'No cookies, no analytics, no accounts, no API keys. Only your edition choice and compare selection are stored, in your browser (localStorage).',
         'Rebuilds run on GitHub Actions (scheduled workflow) and deploy the <code>dist/</code> folder to GitHub Pages — or any static host.',
       ],
       links: [refLink(origin + '/data/snapshot.json', 'data/snapshot.json')],
     }) : sourceCard({
       name: 'Model Radar local API', role: 'Snapshot, live events & refresh', badge: 'Local', neutral: true, color: '#fbbf24',
-      desc: `This dashboard runs locally on Node with no API keys. The browser reads a normalised snapshot that the server rebuilds every <b>${fmtInt(meta.refreshMinutes || 5)} minutes</b> and pushes to open tabs over Server-Sent Events.`,
+      desc: `This dashboard runs locally on Node with no API keys. The browser reads a normalised snapshot that the server rebuilds every <b>${fmtInt(refreshIntervalMinutes(meta))} minutes</b> and pushes to open tabs over Server-Sent Events.`,
       bullets: [
         `<code>GET /api/models</code> — full normalised snapshot (models, labs, platforms, changes).`,
         `<code>GET /api/status</code> — sync state, next refresh, source health. <code>POST /api/refresh</code> — trigger a sync now.`,
@@ -2279,8 +2518,8 @@ function renderSourcesView() {
   ].join('');
 
   const liveLine = `<div class="src-live">
-    <span>${ico('clock')} ${STATIC ? 'Snapshot built' : 'Last sync'}: <b>${esc(meta.fetchedAt ? fmtDate(meta.fetchedAt) + ' · ' + fmtTimeLocal(meta.fetchedAt) : '—')}</b></span>
-    <span>${STATIC ? 'Rebuild schedule' : 'Auto-refresh'}: every <b>${fmtInt(meta.refreshMinutes || (STATIC ? 30 : 5))} min</b></span>
+    <span>${ico('clock')} ${STATIC ? 'Snapshot built' : 'Last sync'}: <b>${esc(meta.fetchedAt ? fmtDateTimeLocal(meta.fetchedAt) : '—')}</b></span>
+    <span>${STATIC ? 'Rebuild schedule' : 'Auto-refresh'}: every <b>${fmtInt(refreshIntervalMinutes(meta))} min</b></span>
     <span>OpenRouter: <b>${or.ok ? 'online' : 'error'}</b> (${fmtInt(or.count || 0)} entries)</span>
     <span>models.dev: <b>${md.ok ? 'online' : 'error'}</b> (${fmtInt(md.count || 0)} listings / ${fmtInt(counts.providersModelsDev || 0)} providers)</span>
     <span>Merged catalog: <b>${fmtInt(counts.models || 0)} models · ${fmtInt(counts.labs || 0)} labs · ${fmtInt(counts.platforms || state.platforms.length)} platforms</b></span>
@@ -2378,7 +2617,7 @@ function renderSourcesView() {
           <li><b>Prices are list prices at sync time.</b> Promotions, volume tiers, regional pricing, batch discounts and platform-specific offers can differ. Variable-priced routers are shown as "Variable".</li>
           <li><b>Platform coverage is a lower bound.</b> Matching uses model IDs and canonical IDs from models.dev; provider-specific aliases that do not match are not counted.</li>
           <li><b>Metadata can lag.</b> models.dev is community-maintained, so release dates, knowledge cutoffs and reasoning options may be missing or trail vendor announcements. Each model dossier links to the primary sources.</li>
-          <li><b>Read-only and privacy-friendly.</b> ${STATIC ? 'This public build is a static site: no server-side code runs for visitors, no cookies or analytics are set, no API keys are used, and the only browser storage is your local compare selection (localStorage).' : 'Model Radar runs on 127.0.0.1 with Node built-ins, stores no API keys or account data, and is not affiliated with any vendor listed.'}</li>
+          <li><b>Read-only and privacy-friendly.</b> ${STATIC ? 'This public build is a static site: no server-side code runs for visitors, no cookies or analytics are set, no API keys are used, and the only browser storage is your edition choice and compare selection (localStorage).' : 'Model Radar runs on 127.0.0.1 with Node built-ins, stores no API keys or account data, and is not affiliated with any vendor listed.'}</li>
         </ul>
         <div class="src-live" style="margin-top:14px">
           <span>Attribution: <b>OpenRouter</b> · <b>models.dev</b> · <b>Artificial Analysis</b> · <b>Design Arena</b> and the respective model providers.</span>
@@ -2507,8 +2746,8 @@ function bindGlobalEvents() {
     renderPlatformDirectory();
   });
 
-  window.addEventListener('popstate', () => { const v = parseHash(); if (v !== state.view) setView(v, { fromHash: true }); });
-  window.addEventListener('hashchange', () => { const v = parseHash(); if (v !== state.view) setView(v, { fromHash: true }); });
+  window.addEventListener('popstate', handleHashChange);
+  window.addEventListener('hashchange', handleHashChange);
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
@@ -2535,6 +2774,7 @@ function initNewsletter() {
 }
 
 function init() {
+  updateHeroRefreshClaim();
   state.edition = loadEdition();
   updateEditionUI();
   initNewsletter();
@@ -2542,7 +2782,8 @@ function init() {
   initChartsGrid();
   applyEditionDefaults();
   state.selected = loadSelection();
-  const v = parseHash();
+  pendingDeepLink = parseDeepLink();
+  const v = pendingDeepLink ? (pendingDeepLink.kind === 'platform' ? 'platforms' : 'models') : parseHash(); // deep links open over their catalogue view once data loads
   state.view = v;
   for (const vv of VIEWS) { const el = document.getElementById('view-' + vv); if (el) el.hidden = vv !== v; }
   updateNav();
