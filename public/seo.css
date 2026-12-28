@@ -11,8 +11,8 @@ main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 48px; }
 h1 { font-size: 28px; line-height: 1.2; margin: 0 0 12px; }
 h2 { font-size: 20px; margin: 28px 0 10px; }
 .lede { color: #b8c4d9; max-width: 760px; }
-.note { color: #93a1b8; font-size: 13px; }
-.crumbs { color: #93a1b8; font-size: 13px; }
+.note { color: #a7b6cf; font-size: 13.5px; }
+.crumbs { color: #a7b6cf; font-size: 13.5px; }
 .wrap { overflow-x: auto; margin: 16px 0 24px; border: 1px solid #1d283c; border-radius: 10px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #1a2334; vertical-align: top; }
@@ -20,13 +20,14 @@ thead th { background: #111a2c; color: #b8c4d9; font-weight: 600; position: stic
 tbody tr:last-child td { border-bottom: 0; }
 .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .m { min-width: 200px; }
-.m .id { display: block; color: #7d8aa0; font-size: 12px; }
+.m .id { display: block; color: #9db0cc; font-size: 12.5px; }
 .cmp th[scope="row"] { color: #b8c4d9; font-weight: 600; width: 28%; }
 .cta { display: inline-block; margin-top: 8px; padding: 10px 16px; border-radius: 8px; background: #1f6feb; color: #fff; font-weight: 600; }
-.cta:hover { background: #2b7cf5; text-decoration: none; }
+.cta:hover { background: #1a62c4; text-decoration: none; } /* darkened: white text on #2b7cf5 was ~3.96:1; #1a62c4 is ~5.85:1 */
 ul { color: #cfd9ea; }
-footer { border-top: 1px solid #1d283c; padding: 18px 20px 32px; color: #7d8aa0; font-size: 13px; }
-footer p { max-width: 1120px; margin: 0 auto; }
+footer { border-top: 1px solid #1d283c; padding: 18px 20px 32px; color: #9db0cc; font-size: 13.5px; line-height: 1.65; }
+footer p { max-width: 1120px; margin: 0 auto 8px; }
+footer p:last-child { margin-bottom: 0; }
 
 /* AI Price Watch newsletter CTA band (rendered above the footer when the newsletter is configured) */
 .nl-cta { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; width: calc(100% - 40px); max-width: 1120px; margin: 0 auto 18px; padding: 16px 20px; border: 1px solid #1d283c; border-radius: 12px; background: linear-gradient(120deg, rgba(56, 189, 248, 0.09), rgba(139, 92, 246, 0.07)); color: #cfd9ea; font-size: 14px; }
@@ -35,11 +36,11 @@ footer p { max-width: 1120px; margin: 0 auto; }
 /* Labelled Partner tools strip (affiliate partners without a platform card) */
 .partners { width: calc(100% - 40px); max-width: 1120px; margin: 0 auto 18px; padding: 14px 20px; border: 1px solid #1d283c; border-radius: 12px; background: #0e1424; }
 .partners-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 0 0 10px; font-size: 14px; color: #e6edf7; }
-.partners-disc { color: #7d8aa0; font-size: 12px; }
+.partners-disc { color: #9db0cc; font-size: 12.5px; }
 .partner { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 10px 12px; border: 1px solid #1d283c; border-radius: 10px; background: #111a2c; color: #cfd9ea; text-decoration: none; }
 .partner:hover { border-color: #2f6f9e; text-decoration: none; }
 .partner-main { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .partner-main b { color: #e6edf7; }
-.partner-cat { padding: 1px 8px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: #9fdcff; font-size: 11.5px; }
-.partner-tag { color: #93a1b8; font-size: 13px; }
+.partner-cat { padding: 1px 8px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: #9fdcff; font-size: 12px; }
+.partner-tag { color: #a7b6cf; font-size: 13px; }
 .partner-go { color: #7cc4ff; font-weight: 600; font-size: 13.5px; white-space: nowrap; }
