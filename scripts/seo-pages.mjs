@@ -225,7 +225,7 @@ ${ld}</head>
 ${body}
 </main>
 ${partnersBand(p)}${newsletterBand()}<footer>
-  <p>Model Radar is a RevAI project at <a href="${p}">radar.revai.dev</a> — live AI model intelligence, rebuilt every ${SITE.intervalMinutes} minutes from public catalogues; prices in USD per 1M tokens. Source code: <a href="https://github.com/revatverma/model-radar">github.com/revatverma/model-radar</a>.</p>
+  <p>Model Radar is a RevAI project at <a href="${p}">radar.revai.dev</a> — live AI model intelligence, rebuilt every ${SITE.intervalMinutes} minutes from public catalogues; prices in USD per 1M tokens.</p>
   <p>Free to use, with no account and no API key. Revenue comes from clearly labelled affiliate and sponsored placements, which never affect model data, prices or rankings — see the <a href="${p}disclosure.html">affiliate disclosure</a>.</p>
   <p><a href="${p}">Live dashboard</a> · <a href="${p}about.html">About</a> · <a href="${p}privacy.html">Privacy</a> · <a href="${p}terms.html">Terms</a> · <a href="${p}contact.html">Contact</a> · <a href="${p}dataset.html">Open dataset</a> · <a href="${p}embed.html">Embed</a> · <a href="${p}newsletter.html">AI Price Watch newsletter</a> · <a href="${p}sponsor.html">Sponsor</a> · <a href="${p}disclosure.html">Affiliate disclosure</a></p>
 </footer>
